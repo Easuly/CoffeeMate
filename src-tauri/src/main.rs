@@ -67,16 +67,15 @@ async fn check_update(app: AppHandle) -> String {
 }
 use tauri_plugin_window_state::StateFlags;
 
-/// 설정 창 열기 (이미 열려 있으면 앞으로 가져오기)
-#[tauri::command]
-fn open_settings(app: AppHandle) -> Result<(), String> {
+/// 설정 창 만들기/앞으로 가져오기 (메인 스레드가 아닌 곳에서 불러야 Windows에서 멈추지 않음)
+fn show_settings(app: &AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("mate.html".into()))
+    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("mate.html".into()))
         .title("CoffeeMate 설정")
         .inner_size(980.0, 720.0)
         .min_inner_size(860.0, 600.0)
@@ -95,6 +94,13 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// 설정 창 열기 — async 명령이라 별도 스레드에서 실행됨
+/// (Windows에서 동기 명령 안에서 창을 만들면 교착으로 앱이 멈춤)
+#[tauri::command]
+async fn open_settings(app: AppHandle) -> Result<(), String> {
+    show_settings(&app)
 }
 
 /// Windows 시작 시 자동 실행 여부
@@ -123,7 +129,10 @@ fn main() {
     tauri::Builder::default()
         // 두 번 실행하면 캐릭터를 하나 더 띄우지 않고 설정 창을 엶
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = open_settings(app.clone());
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = show_settings(&app);
+            });
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,

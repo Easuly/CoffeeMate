@@ -33,6 +33,7 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 
 ### 0.4.x - 2026-12-18
 
+- Fixed the app freezing when opening settings on Windows.
 - Fixed the settings window on Windows and the version number in release builds.
 - Windows can no longer be maximized; the settings window has a minimum and maximum size.
 
