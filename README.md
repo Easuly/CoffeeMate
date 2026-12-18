@@ -31,6 +31,10 @@ DeskMate sits in a corner of your screen while you work and shows how long until
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.3.2 - 2026-12-18
+
+- Fixed the app icon not showing on `DeskMate.exe` in File Explorer.
+
 ### 0.3 - 2026-12-18
 
 - First release built with Tauri (Rust window, web UI). Single `.exe`, no installer.

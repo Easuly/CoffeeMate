@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 - 2026-12-18
+
+- Fixed the app icon not showing on `DeskMate.exe` in File Explorer: small icon sizes are now stored as bitmaps instead of PNG.
+
 ## 0.3 - 2026-12-18
 
 - Rebuilt on Tauri 2: Rust window and system layer, HTML/CSS/JS interface. One self-contained `.exe`.
