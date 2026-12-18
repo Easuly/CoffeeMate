@@ -55,7 +55,7 @@ export function buildMesh(seg, parts, J, headR) {
   let area = 0;
   for (const p of names) { const m = masks[p]; for (let i = 0; i < W * W; i += 4) area += m[i]; }
   area *= 4;
-  const step = Math.max(6, Math.ceil(Math.sqrt(area / 900)));
+  const step = Math.max(6, Math.ceil(Math.sqrt(area / 1500)));
   const G = Math.ceil(W / step) + 1;
 
   // 1) 부위마다 그림이 걸친 칸 → 삼각형, 꼭짓점 키 = (격자점, 부위)
@@ -164,7 +164,13 @@ export function buildMesh(seg, parts, J, headR) {
     for (const u of adj[v]) { const j = pos[u]; if (j < i) rows[i][j - first[i]] -= 1; }
   }
   if (!skylineCholesky(n, first, rows)) return null;
-  return { n, P, owner, handle, adj, triIdx, names, first, rows, order, pos, WC, step };
+  // 6) 말랑함: 손잡이에서 멀수록(그물 몇 칸 떨어졌는지) 크게 출렁 — 머리카락 끝·배·볼 같은 곳
+  const hops = new Int16Array(n).fill(-1), qq = []; 
+  for (let v = 0; v < n; v++) if (handle[v] >= 0) { hops[v] = 0; qq.push(v); }
+  for (let k = 0; k < qq.length; k++) { const v = qq[k]; for (const u of adj[v]) if (hops[u] < 0) { hops[u] = hops[v] + 1; qq.push(u); } }
+  const soft = new Float32Array(n);
+  for (let v = 0; v < n; v++) soft[v] = Math.min(1, Math.max(0, hops[v]) / 4);
+  return { n, P, owner, handle, adj, triIdx, names, first, rows, order, pos, WC, step, soft };
 }
 
 /** 그물 하나의 현재 상태 (미리보기 여러 개는 그물을 공유하고 이것만 따로) */
@@ -178,6 +184,29 @@ export class Deformer {
     this.x = new Float64Array(mesh.n); this.y = new Float64Array(mesh.n);
     this.px = new Float64Array(mesh.n); this.py = new Float64Array(mesh.n);
     this.warm = false;
+    this.prevQ = null; this.off = new Float64Array(mesh.n * 2); this.vel = new Float64Array(mesh.n * 2); this.R = new Float32Array(mesh.n * 2);
+  }
+  /** 출렁임(관성): 빨리 움직인 만큼 말랑한 곳이 뒤처졌다가 스프링처럼 돌아옴. 그릴 위치를 돌려줌 */
+  jiggle(dt, amount = 1, gy = 0) {   // gy: 화면에서 통째로 위아래로 움직인 양(점프)
+    const { n, soft, step } = this.m, Q = this.Q, o = this.off, v = this.vel, R = this.R;
+    if (!this.prevQ) this.prevQ = Float64Array.from(Q);
+    const pq = this.prevQ, k = 260, c = 13, max = step * 0.9;
+    let moving = 0;
+    for (let i = 0; i < n * 2; i++) {
+      const w = soft[i >> 1] * amount;
+      const d = Q[i] - pq[i] + ((i & 1) ? gy : 0);
+      if (w > 0) {
+        o[i] -= d * w * 0.85;                       // 몸이 움직인 반대쪽으로 남음
+        v[i] += (-k * o[i] - c * v[i]) * dt;
+        o[i] += v[i] * dt;
+        if (o[i] > max) { o[i] = max; v[i] = 0; } else if (o[i] < -max) { o[i] = -max; v[i] = 0; }
+        moving += Math.abs(o[i]) + Math.abs(v[i]) * 0.05;
+      } else { o[i] = 0; v[i] = 0; }
+      R[i] = Q[i] + o[i];
+      pq[i] = Q[i];
+    }
+    this.moving = moving / n > 0.02;
+    return R;
   }
   /** M: 부위 이름 → 2x3 행렬 (기본 좌표 → 기본 좌표). iters: 반복 횟수 */
   solve(M, iters = 2) {

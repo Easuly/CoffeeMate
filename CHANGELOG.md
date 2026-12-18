@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (8)
+
+- Finer mesh (about 1,500 points) and three solver iterations per frame for smoother, more shape-preserving bends.
+- Soft-body jiggle: every mesh point remembers how far it is from the bone-driven core, and the soft areas (hair tips, cheeks, belly, sleeves) lag behind fast moves and jumps, then spring back.
+- Color-region snapping: thin areas lying along an arm or leg bone (sleeves, skin strips) are moved to that limb as a whole, so arms no longer leave their fill behind on the body when raised.
+- Paw detection: a matching pair of small round areas on both sides of the body is used as the hands when the current hands are not on them (animals with short front paws).
+
 ## 0.4.x - 2026-12-18 (7)
 
 - Engine solver rewritten as a skyline (banded) Cholesky: vertices are ordered top to bottom so each row only stores a narrow band. Solving is about 16x faster (5.4 ms → 0.3 ms per frame) with a fraction of the memory, so the mesh is now finer (about 1,000 points) for smoother bends.

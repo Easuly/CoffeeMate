@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (8)
+
+- Finer mesh with soft-body jiggle, whole arms that move cleanly, and paw detection for animal characters.
+
 ### 0.4.x - 2026-12-18 (7)
 
 - 16x faster engine with a finer mesh, follow-through motion, squash and stretch.

@@ -700,6 +700,39 @@ export function segment(base, rig) {
     } else if (bestD > lim) continue;
     labels[i] = PARTS.indexOf(bestP);
   }
+  // 색 면 맞추기: 팔·다리 뼈를 따라 놓인 작은 면(소매·피부 띠)은 면 전체를 그 팔·다리로
+  if (rig.snap !== false && limbs.length) {
+    const R = regionsOf(base), total = R.regs.reduce((a, r) => a + r.n, 0);
+    const chains = [];
+    for (const s of ["l", "r"]) {
+      if (limbs.includes(`${s}_uarm`)) chains.push([`${s}_uarm`, `${s}_farm`]);
+      if (limbs.includes(`${s}_thigh`)) chains.push([`${s}_thigh`, `${s}_shin`]);
+    }
+    const cnt = new Map();
+    for (let i = 0; i < N; i++) {
+      const id = R.own[i]; if (id < 0 || !A[i]) continue;
+      const r = R.regs[id]; if (r.n < 30 || r.n > 0.08 * total) continue;
+      let c = cnt.get(id); if (!c) cnt.set(id, c = new Float64Array(chains.length + 1));
+      c[chains.length]++;
+      const x = i % W, y = (i / W) | 0;
+      chains.forEach((ch, k) => {
+        const rad = Math.max(12, (radius[ch[1]] || 8) * 2.2);
+        for (const p of ch) if (segDist(x, y, J[LIMB_SEG[p][0]], J[LIMB_SEG[p][1]]) <= rad) { c[k]++; break; }
+      });
+    }
+    const assign = new Map();
+    for (const [id, c] of cnt) {
+      let bk = -1, bv = 0;
+      for (let k = 0; k < chains.length; k++) if (c[k] > bv) { bv = c[k]; bk = k; }
+      if (bk >= 0 && bv / c[chains.length] > 0.6) assign.set(id, chains[bk]);
+    }
+    if (assign.size) for (let i = 0; i < N; i++) {
+      const ch = assign.get(R.own[i]); if (!ch || !A[i]) continue;
+      const x = i % W, y = (i / W) | 0;
+      const d0 = segDist(x, y, J[LIMB_SEG[ch[0]][0]], J[LIMB_SEG[ch[0]][1]]), d1 = segDist(x, y, J[LIMB_SEG[ch[1]][0]], J[LIMB_SEG[ch[1]][1]]);
+      labels[i] = PARTS.indexOf(d0 <= d1 ? ch[0] : ch[1]);
+    }
+  }
   // 직접 칠한 부위 적용
   const paint = decodePaint(rig.paint);
   const painted = new Set();
@@ -815,6 +848,9 @@ function buildParts(base, seg) {
 }
 
 
+
+const regionCache = new WeakMap();
+function regionsOf(base) { let R = regionCache.get(base); if (!R) { R = flatRegions(base); regionCache.set(base, R); } return R; }
 
 // ───────────────────────── 색 영역 분석 (만화 그림: 테두리 선으로 나뉜 면) ─────────────────────────
 /** 테두리(어두운 선)로 나뉜 같은 색 면들. own: 선 픽셀까지 가장 가까운 면에 붙인 번호 */
@@ -956,6 +992,57 @@ export function findAppendages(base, rig, face, prevPaint = null, R = flatRegion
   for (const r of pick.tail) code.set(r.id, BRUSH_CODE.tail);
   for (let i = 0; i < W * W; i++) { const c = code.get(R.own[i]); if (c !== undefined && !paint[i]) paint[i] = c; }
   return { paint, ears: pick.ear.length, tail: pick.tail.length };
+}
+
+
+/**
+ * 짧은 앞발 찾기: 몸·얼굴에 붙은 작고 둥근 같은 크기 면 한 쌍(좌우)을 손으로.
+ * 지금 잡힌 손이 이미 그런 면 안에 있으면(사람·꼬마 캐릭터) 그대로 둠.
+ */
+export function refineArmsByRegions(base, rig, face, R = flatRegions(base)) {
+  const J = rig.joints, W = CANVAS, adj = regionAdjacency(R);
+  const bb = alphaBBox(base); if (!bb) return false;
+  const bw = bb[2] - bb[0], H = bb[3] - bb[1], axis = (J.neck[0] + J.pelvis[0]) / 2;
+  const B = regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 14);
+  const F = face ? regionNear(R, (face.l[0] + face.r[0]) / 2, (face.l[1] + face.r[1]) / 2 + Math.max(face.l[3], face.r[3]) * 1.5, 12) : -1;
+  if (B < 0) return false;
+  const total = R.regs.reduce((a, r) => a + r.n, 0);
+  const near = new Set([...(adj.get(B) || []), ...(F >= 0 ? adj.get(F) || [] : [])]);
+  const cands = [];
+  for (const id of near) {
+    if (id === B || id === F) continue;
+    const r = R.regs[id], w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
+    if (r.n < 0.002 * total || r.n > 0.05 * total) continue;
+    if (r.n / (w * h) < 0.5 || Math.max(w / h, h / w) > 2.2) continue;
+    if (r.cy < J.neck[1] - 0.05 * H || r.cy > J.pelvis[1] + 0.25 * (bb[3] - J.pelvis[1])) continue;
+    if (Math.abs(r.cx - axis) < 0.08 * bw) continue;
+    cands.push(r);
+  }
+  let best = null, bs = 1e9;
+  for (const a of cands) for (const b of cands) {
+    if (a.cx >= axis || b.cx <= axis) continue;
+    const ratio = Math.max(a.n, b.n) / Math.min(a.n, b.n), dy = Math.abs(a.cy - b.cy);
+    if (ratio > 2 || dy > 0.1 * H) continue;
+    const sc = Math.log(ratio) + dy / H + Math.abs((axis - a.cx) - (b.cx - axis)) / bw;
+    if (sc < bs) { bs = sc; best = [a, b]; }   // [왼쪽 화면, 오른쪽 화면]
+  }
+  if (!best) return false;
+  // 화면 왼쪽 손이 rig의 어느 쪽인지: 지금 어깨 위치로 판단
+  const lIsLeft = J.l_shoulder[0] <= J.r_shoulder[0];
+  const sides = lIsLeft ? [["l", best[0]], ["r", best[1]]] : [["l", best[1]], ["r", best[0]]];
+  const ok = rig.has_arms !== false && sides.every(([sd, r]) => R.own[Math.round(J[sd + "_hand"][1]) * W + Math.round(J[sd + "_hand"][0])] === r.id);
+  if (ok) return false;
+  for (const [sd, r] of sides) {
+    const h = r.y1 - r.y0;
+    const hand = [r.cx, r.cy];
+    const sh = [r.cx + (axis - r.cx) * 0.3, Math.max(J.neck[1] + 4, r.y0 - h * 0.35)];
+    J[sd + "_hand"] = hand.map(v => Math.round(v * 10) / 10);
+    J[sd + "_shoulder"] = sh.map(v => Math.round(v * 10) / 10);
+    J[sd + "_elbow"] = [(hand[0] + sh[0]) / 2, (hand[1] + sh[1]) / 2].map(v => Math.round(v * 10) / 10);
+  }
+  rig.has_arms = true;
+  rig.paws = true;
+  return true;
 }
 
 // ───────────────────────── 눈 찾기 (깜빡임용) ─────────────────────────
@@ -1339,7 +1426,8 @@ export class Puppet {
     let drawn = false;
     if (mesh) {
       if (!this.deformer) this.deformer = new Deformer(mesh);
-      const Q = this.deformer.solve(M, this.iters || 2);
+      const Q0 = this.deformer.solve(M, this.iters || 3);
+      const Q = this.rig.jiggle === false ? Q0 : this.deformer.jiggle(this.dt || 1 / 30, motion ? 1 : 0.6, -(lift - (this.prevLift ?? lift))); this.prevLift = lift;
       const hasLids = !!this.face && this.rig.blink !== false;
       drawn = renderMesh(ctx, mesh, Q, V, DRAW_ORDER, tex, (p, go) => {
         if (p !== "head" || !hasLids) return false;
@@ -1431,7 +1519,7 @@ export class Puppet {
   /** 움직이는 중이면 계속 그려야 함 */
   busy() {
     const R = this.react;
-    return this.effects.length > 0 || [R.earL, R.earR, R.tail, R.head, R.squint, R.squash].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
+    return this.effects.length > 0 || !!this.deformer?.moving || [R.earL, R.earR, R.tail, R.head, R.squint, R.squash].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
   }
 
   // ── 눈 깜빡임 ──

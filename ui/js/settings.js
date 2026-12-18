@@ -127,7 +127,9 @@ async function analyzeCleaned(cleaned, show = true) {
   result.rig.face = E.detectFace(b, E.segment(b, result.rig));
   result.rig.blink = !!result.rig.face;
   // 눈을 찾았으면 그걸 기준으로 목·머리 위치를 바로잡음 (머리 큰 캐릭터)
-  if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
+  const regions = E.flatRegions(b);   // 색 면 분석은 한 번만
+  if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face, regions)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
+  E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
   return { base: b, rig: result.rig, used: result.used, cleaned };
 }
 
