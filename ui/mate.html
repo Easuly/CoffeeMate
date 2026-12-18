@@ -41,6 +41,16 @@
     font-size: 12px; font-weight: 700; color: #fff; white-space: nowrap; letter-spacing: -0.1px;
     background: rgba(28,32,44,.78); box-shadow: 0 4px 12px rgba(0,0,0,.2), 0 0 0 1px rgba(255,255,255,.08) inset;
   }
+  /* 마우스를 올리면 오늘 퇴근 시간 조절 */
+  #adj { display: none; align-items: center; gap: 3px; }
+  #adj button { border: 0; padding: 2px 5px; border-radius: 99px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+  #adj button:hover { background: rgba(255,255,255,.28); }
+  #adj button:active { transform: scale(.94); }
+  #adjTime { padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
+  #adjTime.changed { color: #ffd36b; }
+  #tag.adjusting { padding: 4px 6px 7px; }
+  #tag.adjusting #tagText { display: none; }
+  #tag.adjusting #adj { display: flex; }
   #tag.hot { background: linear-gradient(135deg, rgba(255,122,89,.95), rgba(255,92,138,.95)); }
   #bar { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2.5px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; }
   #bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: linear-gradient(90deg, #6fe3a8, #8ef0c0); transition: width .6s; }
@@ -54,7 +64,15 @@
 <div id="root" class="empty">
   <div id="bubble"></div>
   <div id="stage"><canvas id="cv"></canvas><div id="empty"><span>+</span></div></div>
-  <div id="tag"><span id="tagText"></span><div id="bar"><i></i></div></div>
+  <div id="tag">
+    <span id="tagText"></span>
+    <div id="adj">
+      <button data-d="-60" title="1시간 빼기">−1h</button><button data-d="-10" title="10분 빼기">−10</button>
+      <span id="adjTime"></span>
+      <button data-d="10" title="10분 더하기">+10</button><button data-d="60" title="1시간 더하기">+1h</button>
+    </div>
+    <div id="bar"><i></i></div>
+  </div>
 </div>
 <div id="fallbackMenu"></div>
 <script type="module" src="js/boot.js"></script>

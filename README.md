@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (3)
+
+- Hover the countdown tag to move today's leave time by ±10 minutes or ±1 hour.
+
 ### 0.4.x - 2026-12-18 (2)
 
 - Dark settings window.
@@ -117,6 +121,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 | 클릭 | 한마디 |
 | 더블클릭 | 포즈 바꾸기 |
 | 우클릭 | 설정, 포즈 고르기, 움직임, 위치 잠금, 업데이트 확인, 종료 |
+| 퇴근 태그에 마우스 | 오늘 퇴근 시간 −1시간 · −10분 · +10분 · +1시간 (오늘만 적용) |
 
 ## 알아둘 점
 

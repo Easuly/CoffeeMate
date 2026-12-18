@@ -1,8 +1,8 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, saveCharacter, saveRig, saveSource, loadSource, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
-import { workStatus } from "./status.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
+import { workStatus, todayOffset, setTodayOffset, todayEnd, fmtOffset } from "./status.js";
 
 const $ = id => document.getElementById(id);
 if (!tauri) document.body.classList.add("no-acrylic");   // 브라우저 미리보기: 아크릴 대신 배경 그림
@@ -19,7 +19,12 @@ for (const b of document.querySelectorAll(".nav")) b.onclick = () => {
 // ── 설정값 자동 저장 ──
 let savedTimer;
 function flashSaved() { $("saved").classList.add("show"); clearTimeout(savedTimer); savedTimer = setTimeout(() => $("saved").classList.remove("show"), 1500); }
-function commit() { saveConfig(cfg); flashSaved(); showLabels(); updateNow(); }
+function commit(key) {
+  // 바뀐 값만 최신 설정에 반영 (캐릭터 창에서 바꾼 오늘 퇴근 시간 등을 덮어쓰지 않게)
+  const val = cfg[key];
+  cfg = key ? updateConfig(c => { c[key] = val; }) : (saveConfig(cfg), cfg);
+  flashSaved(); showLabels(); updateNow();
+}
 function showLabels() { $("sizeVal").textContent = cfg.size + "px"; $("opVal").textContent = Math.round(cfg.opacity * 100) + "%"; }
 for (const el of document.querySelectorAll("[data-cfg]")) {
   const k = el.dataset.cfg;
@@ -27,7 +32,7 @@ for (const el of document.querySelectorAll("[data-cfg]")) {
   el.addEventListener(el.type === "range" ? "input" : "change", () => {
     cfg[k] = el.type === "checkbox" ? el.checked : (el.type === "range" || el.type === "number") ? Number(el.value) : el.value.trim();
     if (k === "pose_interval_min") cfg[k] = Math.min(60, Math.max(1, cfg[k] || 4));
-    commit();
+    commit(k);
   });
 }
 const DAY_ORDER = [[1, "월"], [2, "화"], [3, "수"], [4, "목"], [5, "금"], [6, "토"], [0, "일"]];
@@ -36,11 +41,17 @@ for (const [d, label] of DAY_ORDER) {
   b.className = "chip" + (cfg.work_days.includes(d) ? " on" : ""); b.textContent = label;
   b.onclick = () => {
     cfg.work_days = cfg.work_days.includes(d) ? cfg.work_days.filter(x => x !== d) : [...cfg.work_days, d];
-    b.classList.toggle("on"); commit();
+    b.classList.toggle("on"); commit("work_days");
   };
   $("days").appendChild(b);
 }
-function updateNow() { $("nowStatus").textContent = workStatus(cfg).bubble; }
+function updateNow() {
+  $("nowStatus").textContent = workStatus(cfg).bubble;
+  const off = todayOffset(cfg);
+  $("offRow").hidden = !off;
+  if (off) $("offText").textContent = `오늘만 퇴근 ${todayEnd(cfg)} (기본 ${cfg.work_end}보다 ${fmtOffset(off)})`;
+}
+$("btnOffReset").onclick = () => { cfg = updateConfig(c => setTodayOffset(c, 0)); flashSaved(); updateNow(); };
 showLabels(); updateNow(); setInterval(updateNow, 10000);
 
 // ── 캐릭터 가져오기 ──
@@ -286,7 +297,7 @@ if (tauri) {
 } else $("autostartRow").style.display = "none";
 
 // 다른 창에서 설정이 바뀌면 반영
-channel.onmessage = ev => { if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); } };
+channel.onmessage = ev => { if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); } };
 
 // ── 시작 ──
 const saved = await loadCharacter();

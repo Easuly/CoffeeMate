@@ -121,3 +121,4 @@ main::-webkit-scrollbar { display: none; }
 .compare canvas { width: 100%; aspect-ratio: 1; border-radius: 12px; background: repeating-conic-gradient(rgba(255,255,255,.04) 0 25%, transparent 0 50%) 0 0 / 16px 16px, rgba(0,0,0,.3); }
 .compare figcaption { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .row.end { justify-content: flex-end; }
+.offRow { align-items: center; justify-content: space-between; margin-top: 10px; }

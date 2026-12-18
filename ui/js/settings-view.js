@@ -84,7 +84,9 @@ export const SETTINGS_HTML = `
         <label>점심 끝<input type="time" data-cfg="lunch_end"></label>
         <div class="full"><span class="lbl">근무 요일</span><div class="chips" id="days"></div></div>
       </div>
-      <div class="card"><h3>지금 상태</h3><p class="big" id="nowStatus"></p></div>
+      <div class="card"><h3>지금 상태</h3><p class="big" id="nowStatus"></p>
+        <div class="row offRow" id="offRow" hidden><span class="note" id="offText"></span><button class="btn ghost" id="btnOffReset">원래 퇴근 시간으로</button></div>
+        <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 오늘 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. (오늘만 적용)</p></div>
     </section>
 
     <!-- 표시 -->

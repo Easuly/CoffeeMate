@@ -1,7 +1,7 @@
 // 화면에 떠 있는 캐릭터 창
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
-import { loadConfig, saveConfig, loadCharacter, channel, tauri, currentWindow, invoke } from "./store.js";
-import { workStatus, COMMENTS, pickPose, pick } from "./status.js";
+import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke } from "./store.js";
+import { workStatus, COMMENTS, pickPose, pick, todayOffset, setTodayOffset, todayEnd, fmtOffset } from "./status.js";
 
 const ONBOARD = "우클릭해서 설정에서 원하는 캐릭터를\n넣고 설정을 해주세요";
 const BUBBLE_ROOM = 92, TAG_ROOM = 40;
@@ -88,7 +88,10 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
-  tagText.textContent = st.tag;
+  tagText.textContent = st.tag + (todayOffset(cfg) ? " ·" : "");
+  const off = todayOffset(cfg);
+  $("adjTime").textContent = todayEnd(cfg);
+  $("adjTime").classList.toggle("changed", !!off);
   tag.classList.toggle("hot", st.state === "done" || st.state === "almost");
   barFill.parentElement.style.display = st.progress === null || ["done", "off", "before"].includes(st.state) ? "none" : "";
   barFill.style.width = `${Math.round((st.progress || 0) * 100)}%`;
@@ -97,6 +100,21 @@ function refreshText(force = false) {
   if (comment && Date.now() < bubbleUntil && !["done", "off"].includes(st.state)) text = `${comment}\n${st.bubble.split("\n").pop()}`;
   bubble.textContent = text;
   bubble.classList.toggle("show", !!showing);
+}
+
+// ── 오늘 퇴근 시간 조절 (태그에 마우스를 올리면) ──
+tag.addEventListener("mouseenter", () => { if (puppet) { tag.classList.add("adjusting"); refreshText(); } });
+tag.addEventListener("mouseleave", () => tag.classList.remove("adjusting"));
+for (const b of document.querySelectorAll("#adj button")) {
+  b.addEventListener("mousedown", e => e.stopPropagation());   // 드래그·한마디로 처리하지 않게
+  b.addEventListener("mouseup", e => e.stopPropagation());
+  b.addEventListener("dblclick", e => e.stopPropagation());
+  b.addEventListener("click", e => {
+    e.stopPropagation();
+    cfg = updateConfig(c => setTodayOffset(c, todayOffset(c) + Number(b.dataset.d)));
+    const off = todayOffset(cfg);
+    showBubble(off ? `오늘 퇴근 ${todayEnd(cfg)} (${fmtOffset(off)})` : `오늘 퇴근 ${todayEnd(cfg)} (원래대로)`, 4);
+  });
 }
 
 // ── 그리기 루프 (30fps, 움직임 끄면 변화 있을 때만) ──
@@ -133,7 +151,7 @@ function openSettings() {
   if (tauri) invoke("open_settings");
   else window.open("settings.html", "settings", "width=900,height=700");
 }
-function toggle(key) { cfg[key] = !cfg[key]; saveConfig(cfg); applyConfig(); }
+function toggle(key) { cfg = updateConfig(c => { c[key] = !c[key]; }); applyConfig(); }
 
 async function showMenu(e) {
   const entries = [

@@ -11,13 +11,30 @@ export const DEFAULTS = {
 const CFG_KEY = "deskmate.config", RIG_KEY = "deskmate.rig";
 export const channel = new BroadcastChannel("deskmate");
 
+// 창끼리 알림이 저장보다 먼저 도착할 수 있어서, 알림에 설정값을 담고 시각(_ts)으로 최신을 고름
+let latest = null;
+channel.addEventListener("message", ev => {
+  const c = ev.data?.cfg;
+  if (ev.data?.type === "config" && c && (!latest || (c._ts || 0) >= (latest._ts || 0))) latest = c;
+});
 export function loadConfig() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(CFG_KEY) || "{}") }; }
-  catch { return { ...DEFAULTS }; }
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(CFG_KEY) || "{}"); } catch { /* 기본값 사용 */ }
+  const best = latest && (latest._ts || 0) > (stored._ts || 0) ? latest : stored;
+  return { ...DEFAULTS, ...best };
+}
+/** 최신 설정을 다시 읽어서 바꾼 뒤 저장 (다른 창이 저장한 값을 덮어쓰지 않게) */
+export function updateConfig(mutate) {
+  const cfg = loadConfig();
+  mutate(cfg);
+  saveConfig(cfg);
+  return cfg;
 }
 export function saveConfig(cfg) {
+  cfg._ts = Date.now();
+  latest = { ...cfg };
   localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
-  channel.postMessage({ type: "config" });
+  channel.postMessage({ type: "config", cfg: latest });
 }
 
 // ── IndexedDB (작은 key-value) ──

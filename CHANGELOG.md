@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (3)
+
+- Hover the countdown tag under the character to move today's leave time by −1h, −10 min, +10 min or +1h. The change applies to today only; the settings window shows it and can reset it.
+- Fixed windows overwriting each other's settings: change notices now carry the settings and a timestamp, so a window never reads an older copy.
+
 ## 0.4.x - 2026-12-18 (2)
 
 - Dark theme for the settings window, with a dark acrylic backdrop.

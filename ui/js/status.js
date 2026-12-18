@@ -6,13 +6,29 @@ const fmtLong = sec => {
 };
 const fmtShort = sec => { const m = Math.ceil(Math.max(0, sec) / 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
 
+const dayKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+/** 오늘만 적용되는 퇴근 시간 조정(분). 날짜가 바뀌면 0 */
+export function todayOffset(cfg, now = new Date()) {
+  return cfg.end_offset_date === dayKey(now) ? (cfg.end_offset_min || 0) : 0;
+}
+export function setTodayOffset(cfg, minutes, now = new Date()) {
+  cfg.end_offset_min = Math.max(-12 * 60, Math.min(12 * 60, minutes));
+  cfg.end_offset_date = dayKey(now);
+}
+/** 오늘 실제 퇴근 시각 "HH:MM" */
+export function todayEnd(cfg, now = new Date()) {
+  const m = ((toMin(cfg.work_end) + todayOffset(cfg, now)) % 1440 + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+export const fmtOffset = m => !m ? "" : `${m > 0 ? "+" : "−"}${Math.abs(m) >= 60 ? `${Math.floor(Math.abs(m) / 60)}시간${Math.abs(m) % 60 ? " " + (Math.abs(m) % 60) + "분" : ""}` : Math.abs(m) + "분"}`;
+
 export function workStatus(cfg, now = new Date()) {
   if (!cfg.work_days.includes(now.getDay()))
     return { state: "off", tag: "오늘은 쉬는 날", bubble: "오늘은 쉬는 날!\n푹 쉬어요", progress: null };
   const day = new Date(now); day.setHours(0, 0, 0, 0);
   const at = m => new Date(day.getTime() + m * 60000);
   const start = at(toMin(cfg.work_start));
-  let end = at(toMin(cfg.work_end));
+  let end = at(toMin(cfg.work_end) + todayOffset(cfg, now));
   if (end <= start) end = new Date(end.getTime() + 86400000);
   const l0 = at(toMin(cfg.lunch_start)), l1 = at(toMin(cfg.lunch_end));
   if (now < start) {
