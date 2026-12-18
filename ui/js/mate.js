@@ -18,7 +18,9 @@ let updatingText = "";   // 업데이트 중이면 말풍선을 이 문구로 �
 // 퇴근 시간 조정: 이번 실행 동안만 (설정에 저장하지 않음)
 let sessionOffset = 0;
 const withOffset = () => ({ ...cfg, _offset: sessionOffset });
-const workStatus = c => baseStatus({ ...c, _offset: sessionOffset });
+// 근무 기능을 끄면 시간·퇴근 관련은 전부 없음 (그냥 데스크 친구)
+const workStatus = c => c.work_enabled === false ? { state: "free", tag: "", bubble: "", progress: null } : baseStatus({ ...c, _offset: sessionOffset });
+let poseLine = "";   // 지금 포즈의 한마디 (포즈 바뀔 때 한 번 고름 → 호버할 때마다 바뀌지 않게)
 
 // ── 창 크기/배치 ──
 function layout() {
@@ -79,7 +81,8 @@ const bubbleSec = () => Math.max(2, Number(cfg.bubble_seconds) || 6);
 function setPose(key, announce = true, instant = false) {
   if (!puppet) return;
   puppet.setPose(key, performance.now(), instant);
-  if (announce && cfg.bubble_on_pose !== false) showBubble(commentFor(key), bubbleSec());
+  poseLine = commentFor(key);
+  if (announce && cfg.bubble_on_pose !== false) showBubble(poseLine, bubbleSec());
   dirty = true;
 }
 function nextPose(announce = true, instant = false) {
@@ -109,7 +112,7 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
-  tag.style.display = cfg.show_tag === false ? "none" : "";   // 퇴근 시간 표시 끄기
+  tag.style.display = cfg.show_tag === false || st.state === "free" ? "none" : "";   // 퇴근 시간 표시 끄기 / 근무 기능 꺼짐
   tagText.textContent = st.tag;
   tagText.classList.toggle("changed", !!sessionOffset);   // 시간을 바꾼 동안엔 노란 글씨
   $("adjTime").textContent = todayEnd(withOffset());
@@ -121,10 +124,15 @@ function refreshText(force = false) {
     (cfg.bubble_always || (hover && cfg.bubble_on_hover !== false) || Date.now() < bubbleUntil);
   const showTime = cfg.bubble_show_time !== false;
   // 시간 끄기: 상태 문구에서 '…까지 …' 줄을 빼고, 남는 게 없으면 지금 포즈 한마디
-  const statusLines = showTime ? st.bubble : st.bubble.split("\n").filter(l => !l.includes("까지")).join("\n");
-  let text = statusLines || commentFor(puppet.pose);
-  if (comment && Date.now() < bubbleUntil && !["done", "off"].includes(st.state))
-    text = showTime ? `${comment}\n${st.bubble.split("\n").pop()}` : comment;
+  // 평소엔 '내 한마디(사용자 문구) + 남은 시간 한 줄', 퇴근·쉬는 날 같은 특별한 때는 그 안내를 같이
+  if (!poseLine) poseLine = commentFor(puppet.pose);
+  const timeLine = st.bubble ? st.bubble.split("\n").find(l => l.includes("까지") || l.includes("전!")) || "" : "";
+  const special = ["done", "off", "almost", "lunch", "before"].includes(st.state) ? st.bubble.split("\n")[0] : "";
+  const line = comment && Date.now() < bubbleUntil ? comment : poseLine;
+  let text;
+  if (st.state === "free") text = line;
+  else if (st.state === "done" || st.state === "off") text = `${line}\n${special}`;
+  else text = [special && special !== timeLine ? special : "", line, showTime ? timeLine : ""].filter(Boolean).join("\n");
   bubble.textContent = text;
   bubble.classList.toggle("show", !!showing);
 }
@@ -324,6 +332,7 @@ async function showMenu(e) {
 // ── 설정/캐릭터 변경 알림 ──
 function applyConfig() {
   cfg = loadConfig();
+  if (puppet) poseLine = commentFor(puppet.pose);   // 문구를 바꿨으면 바로 반영
   layout(); restartPoseTimer(); refreshText();
   tag.style.display = cfg.show_tag === false ? "none" : "";
 }

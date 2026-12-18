@@ -54,11 +54,16 @@ for (const k of E.POSE_KEYS) {
   ta.placeholder = COMMENTS[k].join("\n");
   ta.value = (cfg.comments?.[k] || []).join("\n");
   ta.dataset.pose = k;
-  ta.addEventListener("change", () => {
+  // 입력하는 즉시(잠깐 멈추면) 저장 → 창을 바로 닫아도 반영되게
+  let tmr = null;
+  const save = () => {
+    clearTimeout(tmr);
     const lines = ta.value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 20);
     cfg = updateConfig(c => { c.comments = { ...(c.comments || {}), [k]: lines }; });
     flashSaved();
-  });
+  };
+  ta.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(save, 500); });
+  ta.addEventListener("change", save);
   lab.append(E.POSE_LABEL[k], ta);
   $("comments").appendChild(lab);
 }
@@ -70,6 +75,7 @@ function syncInputs() {
     if (el.type === "checkbox") el.checked = !!cfg[k]; else el.value = cfg[k];
   }
   for (const b of document.querySelectorAll("#days .chip")) b.classList.toggle("on", cfg.work_days.includes(Number(b.dataset.d)));
+  document.querySelector(".workOnly")?.classList.toggle("off", cfg.work_enabled === false);
 }
 for (const el of document.querySelectorAll("[data-cfg]")) {
   const k = el.dataset.cfg;
@@ -702,3 +708,7 @@ const saved = await loadCharacter();
 if (saved) setCharacter(saved.base, saved.rig); else setCharacter(null, null);
 document.title = "CoffeeMate 설정";
 
+
+// 근무 시간 기능 끄기: 아래 설정들을 흐리게
+document.querySelector('[data-cfg="work_enabled"]')?.addEventListener("change", e => document.querySelector(".workOnly")?.classList.toggle("off", !e.target.checked));
+document.querySelector(".workOnly")?.classList.toggle("off", cfg.work_enabled === false);

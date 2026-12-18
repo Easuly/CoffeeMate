@@ -50,6 +50,7 @@ export const POSE_WEIGHTS = {
   almost: { computer: 35, idle: 30, stretch: 35 },
   lunch: { lying: 40, coffee: 35, idle: 25 },
   done: { celebrate: 75, lying: 25 },
+  free: { computer: 25, coffee: 20, idle: 22, stretch: 13, sleepy: 10, lying: 10 },   // 근무 기능 꺼짐
   off: { lying: 60, idle: 25, coffee: 15 },
 };
 export function pickPose(state, current) {

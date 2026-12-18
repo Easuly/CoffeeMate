@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (14)
+
+- Custom phrases now show up reliably: they are saved while typing (no need to leave the box), applied immediately to the character, and shown on hover together with the remaining time instead of being replaced by the status text. The phrase is chosen once per pose so it no longer flickers on every hover.
+- New "Use work hours" switch at the top of the Work hours tab. When off, everything work-related is turned off: no leave-time tag, no remaining time in the bubble, no leave-time pose or time controls. The character just hangs out with a relaxed pose mix.
+
 ## 0.4.x - 2026-12-18 (13)
 
 - Character library: save the current character with a name, switch between saved characters with one click (also from the right-click menu), rename, overwrite, delete, and export or import a character as a .coffeemate file to move it to another PC.

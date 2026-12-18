@@ -113,6 +113,8 @@ export const SETTINGS_HTML = `
     <!-- 근무 시간 -->
     <section class="tab" id="tab-time">
       <header><h1>근무 시간</h1><p>캐릭터 아래에 퇴근까지 남은 시간이 표시돼요. 퇴근 시간이 되면 '퇴근!' 포즈로 바뀌어요.</p></header>
+      <div class="card"><label class="sw big"><input type="checkbox" data-cfg="work_enabled"><span></span>근무 시간 기능 사용 <small>끄면 퇴근 시간 표시·남은 시간·퇴근 포즈·시간 조정이 모두 꺼지고, 캐릭터만 자유롭게 지내요</small></label></div>
+      <div class="workOnly">
       <div class="card form">
         <label>출근<input type="time" data-cfg="work_start"></label>
         <label>퇴근<input type="time" data-cfg="work_end"></label>
@@ -124,6 +126,7 @@ export const SETTINGS_HTML = `
         <div class="row offRow" id="offRow" hidden><span class="note" id="offText"></span><button class="btn ghost" id="btnOffReset">원래 퇴근 시간으로</button></div>
         <label class="sw"><input type="checkbox" data-cfg="show_tag"><span></span>캐릭터 아래(발밑) 퇴근 시간 표시</label>
         <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. 이번에 켜져 있는 동안만 적용되고, 위의 기본 퇴근 시간은 바뀌지 않아요.</p></div>
+      </div>
     </section>
 
     <!-- 말풍선 -->
