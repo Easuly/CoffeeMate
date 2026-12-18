@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (11)
+
+- "Add a body" now builds the body out of the character itself: the fill is a seamless patch cut from the face (fur, texture), the top-to-bottom shading of the face is repeated on the body, the head casts a soft shadow, and torso, arms and legs share one outline with only small creases at the joints. Proportions follow the head (small round body for big heads).
+- The added body comes with an exact part map, so its parts are painted automatically and the joints are computed from them with no recognition error.
+- Review fixes: "Find ears and tail" works again on fully painted characters; the mesh renderer recovers when the GPU context is lost (sleep, driver reset) instead of leaving the character invisible; the vertex buffer is reused every frame; joints from painted limbs ignore stray pixels; removed leftover click-assign and joint-drag code.
+
 ## 0.4.x - 2026-12-18 (10)
 
 - Local-first: everything works without the internet or an API key. Online AI is now optional.

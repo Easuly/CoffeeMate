@@ -339,11 +339,15 @@ function texFor(G, canvas, dynamic) {
 export function renderMesh(ctx, mesh, Q, V, order, tex, between) {
   const G = initGL(); if (!G) return false;
   const gl = G.gl, W = ctx.canvas.width, H = ctx.canvas.height;
+  // 절전 복귀·그래픽 드라이버 재시작 등으로 GPU 문맥을 잃으면: 이번 프레임은 조각 방식으로, 다음에 다시 만듦
+  if (gl.isContextLost()) { GL = null; return false; }
   if (G.c.width !== W || G.c.height !== H) { G.c.width = W; G.c.height = H; }
   gl.viewport(0, 0, W, H);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.uniform2f(G.uSize, W, H); gl.uniform4f(G.uV, V[0], V[1], V[2], V[3]); gl.uniform2f(G.uVt, V[4], V[5]);
-  gl.bindBuffer(gl.ARRAY_BUFFER, G.posBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Q), gl.DYNAMIC_DRAW);
+  if (!G.pos || G.pos.length !== Q.length) G.pos = new Float32Array(Q.length);   // 매 프레임 새 배열을 만들지 않게
+  G.pos.set(Q);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.posBuf); gl.bufferData(gl.ARRAY_BUFFER, G.pos, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(G.aPos); gl.vertexAttribPointer(G.aPos, 2, gl.FLOAT, false, 0, 0);
   if (G.lastRest !== mesh) { gl.bindBuffer(gl.ARRAY_BUFFER, G.restBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.P), gl.STATIC_DRAW); G.lastRest = mesh; }
   gl.bindBuffer(gl.ARRAY_BUFFER, G.restBuf);

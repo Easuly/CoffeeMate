@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (11)
+
+- The body added to face-only drawings now uses the character's own texture, shading and outline, so it looks like part of the original drawing.
+
 ### 0.4.x - 2026-12-18 (10)
 
 - Works fully offline: face-only drawings get a matching body drawn on this PC, no API key needed.

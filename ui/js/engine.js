@@ -998,7 +998,8 @@ export function findAppendages(base, rig, face, prevPaint = null, R = flatRegion
   const code = new Map();
   for (const r of pick.ear) code.set(r.id, BRUSH_CODE.ear);
   for (const r of pick.tail) code.set(r.id, BRUSH_CODE.tail);
-  for (let i = 0; i < W * W; i++) { const c = code.get(R.own[i]); if (c !== undefined && !paint[i]) paint[i] = c; }
+  // 찾은 면은 덮어 칠함(전체가 이미 칠해진 상태라도), 단 직접 칠한 눈은 그대로
+  for (let i = 0; i < W * W; i++) { const c = code.get(R.own[i]); if (c !== undefined && paint[i] !== BRUSH_CODE.eye) paint[i] = c; }
   return { paint, ears: pick.ear.length, tail: pick.tail.length };
 }
 
@@ -1092,6 +1093,19 @@ export function rigFromPaint(base, rig, paint) {
     }
     return n >= 3 ? [sx / n, sy / n] : null;
   };
+  // 팔다리는 가장 큰 한 덩어리만 (멀리 튄 몇 픽셀이 손·발 위치를 망치지 않게)
+  for (const c of [C.l_arm, C.r_arm, C.l_leg, C.r_leg]) {
+    const list = px[c]; if (!list || list.length < 2) continue;
+    const set = new Uint8Array(N); for (const i of list) set[i] = 1;
+    const seen = new Uint8Array(N); let bestComp = [];
+    for (const s0 of list) {
+      if (seen[s0]) continue;
+      const comp = [s0]; seen[s0] = 1;
+      for (let h = 0; h < comp.length; h++) { const i = comp[h], x = i % W; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N && set[j] && !seen[j]) { seen[j] = 1; comp.push(j); } }
+      if (comp.length > bestComp.length) bestComp = comp;
+    }
+    px[c] = bestComp;
+  }
   const has = c => (px[c] || []).length >= 40;
   if (px[C.eye]) px[C.head] = (px[C.head] || []).concat(px[C.eye]);   // 눈은 머리의 일부
   const torso = has(C.torso) ? cen(px[C.torso]) : J.pelvis;
@@ -1187,56 +1201,131 @@ export function rigLevel(base, rig) {
 }
 
 
-// ───────────────────────── 로컬 몸 만들기 (얼굴만 있는 그림 → 몸·팔·다리 붙이기) ─────────────────────────
-/** 인터넷·AI 없이: 캐릭터의 주 색·선 색·선 굵기를 읽어서 같은 그림체로 몸통·팔·다리를 그려 붙임 */
+// ───────────────────────── 로컬 몸 만들기 (얼굴만 있는 그림 → 같은 그림체로 몸 붙이기) ─────────────────────────
+/**
+ * 인터넷·AI 없이 캐릭터 자신의 재질로 몸을 만듦:
+ *  - 얼굴의 깨끗한 부분(무늬·털 결)을 떼어 몸 채우기에 씀, 얼굴의 위→아래 명암도 그대로 따라 함
+ *  - 선 색·굵기를 읽어서 몸·팔·다리를 한 덩어리 실루엣으로 그림(겹친 곳 안쪽 선 없음) + 이음새 주름선만 살짝
+ *  - 머리 아래 그림자로 머리가 몸에 얹힌 느낌
+ * 반환: { image, labels } — labels는 같은 모양의 부위 색 지도(칠하기에 그대로 씀)
+ */
 export function synthBody(base) {
   const bb = alphaBBox(base); if (!bb) throw new Error("캐릭터가 비어 있어요");
   const W = CANVAS, N = W * W, R = flatRegions(base), { data } = R;
-  // 주 색: 가장 큰 면의 평균색
   const big = R.regs.filter(r => r.n > 0).sort((a, b) => b.n - a.n)[0];
-  const acc = [0, 0, 0]; let n = 0;
-  const lineCols = [];
+  const lum = i => 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  const acc = [0, 0, 0]; let n = 0; const lineCols = [];
+  let topL = 0, topN = 0, botL = 0, botN = 0;
+  const fy0 = big ? big.y0 : bb[1], fy1 = big ? big.y1 : bb[3];
   for (let i = 0; i < N; i++) {
     if (data[i * 4 + 3] < 200) continue;
-    if (big && R.rid[i] === big.id) { acc[0] += data[i * 4]; acc[1] += data[i * 4 + 1]; acc[2] += data[i * 4 + 2]; n++; }
-    else if (R.rid[i] < 0) lineCols.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+    if (big && R.rid[i] === big.id) {
+      acc[0] += data[i * 4]; acc[1] += data[i * 4 + 1]; acc[2] += data[i * 4 + 2]; n++;
+      const y = (i / W) | 0, t = (y - fy0) / Math.max(1, fy1 - fy0);
+      if (t < 0.33) { topL += lum(i); topN++; } else if (t > 0.67) { botL += lum(i); botN++; }
+    } else if (R.rid[i] < 0) lineCols.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
   }
   const fill = n ? acc.map(v => Math.round(v / n)) : [240, 240, 240];
   const line = lineCols.length > 30 ? [0, 1, 2].map(k => Math.round(median(lineCols.map(c => c[k])))) : fill.map(v => Math.round(v * 0.45));
-  // 선 굵기: 선 픽셀 수 ÷ 둘레(대략)
+  const shade = topN && botN ? (botL / botN - topL / topN) / 255 : 0;   // +면 아래가 밝음, -면 아래가 어두움
   const hw = bb[2] - bb[0], hh = bb[3] - bb[1];
-  const perim = Math.PI * (hw + hh) / 2 * 1.6;
-  const lw = Math.max(2, Math.min(hw * 0.03, lineCols.length / Math.max(1, perim)));
-  // 새 그림: 머리는 위쪽에, 그 아래에 몸
-  const S = 1024, out = makeCanvas(S, S), g = out.getContext("2d");
-  const k = Math.min((S * 0.62) / hw, (S * 0.55) / hh), HW = hw * k, HH = hh * k, L = lw * k;
-  const hx = (S - HW) / 2, hy = S * 0.04;
-  const cx = S / 2, headBottom = hy + HH;
-  const bw = HW * 0.5, bh = HH * 0.5, by = headBottom - HH * 0.14;   // 몸통 윗변(머리에 살짝 가려짐)
-  g.lineJoin = "round"; g.lineCap = "round"; g.lineWidth = L;
-  g.fillStyle = `rgb(${fill})`; g.strokeStyle = `rgb(${line})`;
-  const shape = path => { g.beginPath(); path(); g.fill(); g.stroke(); };
-  const capsule = (x1, y1, x2, y2, r) => shape(() => {
-    const a = Math.atan2(y2 - y1, x2 - x1);
-    g.arc(x1, y1, r, a + Math.PI / 2, a - Math.PI / 2); g.arc(x2, y2, r, a - Math.PI / 2, a + Math.PI / 2); g.closePath();
-  });
-  // 다리 (몸통 뒤)
-  const legR = bw * 0.17, legY = by + bh * 0.82, legLen = HH * 0.2;
-  for (const sgn of [-1, 1]) capsule(cx + sgn * bw * 0.24, legY, cx + sgn * bw * 0.26, legY + legLen, legR);
-  // 몸통
-  shape(() => g.ellipse(cx, by + bh / 2, bw / 2, bh / 2, 0, 0, Math.PI * 2));
-  // 팔 (몸통 옆에 따로 보이게, 살짝 벌림)
-  const armR = bw * 0.13, sy = by + bh * 0.22, armLen = HH * 0.3;
-  for (const sgn of [-1, 1]) {
-    const x1 = cx + sgn * bw * 0.46, a = (90 - 28) * Math.PI / 180;
-    capsule(x1, sy, x1 + sgn * Math.cos(a) * armLen, sy + Math.sin(a) * armLen, armR);
+  const lw = Math.max(2, Math.min(hw * 0.03, lineCols.length / Math.max(1, Math.PI * (hw + hh) / 2 * 1.6)));
+
+  // 얼굴에서 무늬 조각 떼기: 큰 면 안쪽으로 꽉 찬 정사각형(선·눈 없는 곳) 중 아래쪽 가운데에 가까운 것
+  let patch = null;
+  if (big) {
+    const ps = Math.max(8, Math.round(Math.min(big.x1 - big.x0, big.y1 - big.y0) * 0.16));
+    const I = new Int32Array((W + 1) * (W + 1));
+    for (let y = 0; y < W; y++) { let row = 0; for (let x = 0; x < W; x++) { row += R.rid[y * W + x] === big.id ? 1 : 0; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+    const full = (x, y) => I[(y + ps) * (W + 1) + x + ps] - I[y * (W + 1) + x + ps] - I[(y + ps) * (W + 1) + x] + I[y * (W + 1) + x] === ps * ps;
+    const cx0 = (big.x0 + big.x1) / 2, cy0 = big.y0 + (big.y1 - big.y0) * 0.75;
+    let best = null, bd = 1e9;
+    for (let y = big.y0; y + ps < big.y1; y += 3) for (let x = big.x0; x + ps < big.x1; x += 3) {
+      if (!full(x, y)) continue;
+      const d = Math.hypot(x + ps / 2 - cx0, y + ps / 2 - cy0);
+      if (d < bd) { bd = d; best = [x, y]; }
+    }
+    if (best) {
+      // 거울로 2x2 이어붙여 이음새 없는 무늬
+      patch = makeCanvas(ps * 2, ps * 2);
+      const pg = patch.getContext("2d");
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        pg.save(); pg.translate(sx > 0 ? 0 : ps * 2, sy > 0 ? 0 : ps * 2); pg.scale(sx, sy);
+        pg.drawImage(base, best[0], best[1], ps, ps, 0, 0, ps, ps); pg.restore();
+      }
+    }
   }
-  // 머리 (맨 위)
-  g.imageSmoothingQuality = "high";
-  g.drawImage(base, bb[0], bb[1], hw, hh, hx, hy, HW, HH);
+
+  const S = 1024;
+  const k = Math.min((S * 0.62) / hw, (S * 0.55) / hh), HW = hw * k, HH = hh * k, L = lw * k;
+  const hx = (S - HW) / 2, hy = S * 0.04, cx = S / 2, headBottom = hy + HH;
+  // 몸 비율: 머리가 크면(꼬마 캐릭터) 몸은 작고 둥글게
+  const tw = HW * 0.5, th = Math.max(HH * 0.4, tw * 0.85), ty = headBottom - HH * 0.16;
+  const shapes = {
+    l_leg: g => g.ellipse(cx - tw * 0.24, ty + th * 0.92, tw * 0.17, HH * 0.11, 0.08, 0, Math.PI * 2),
+    r_leg: g => g.ellipse(cx + tw * 0.24, ty + th * 0.92, tw * 0.17, HH * 0.11, -0.08, 0, Math.PI * 2),
+    torso: g => g.ellipse(cx, ty + th / 2, tw / 2, th / 2, 0, 0, Math.PI * 2),
+    l_arm: g => g.ellipse(cx - tw * 0.5, ty + th * 0.4, tw * 0.13, HH * 0.15, 0.45, 0, Math.PI * 2),
+    r_arm: g => g.ellipse(cx + tw * 0.5, ty + th * 0.4, tw * 0.13, HH * 0.15, -0.45, 0, Math.PI * 2),
+  };
+  const order = ["l_leg", "r_leg", "torso", "l_arm", "r_arm"];
+
+  // 몸 층: 바깥 선(겹친 안쪽은 채우기가 덮음) → 채우기(얼굴 무늬) → 명암·그림자 → 이음새 주름선
+  const body = makeCanvas(S, S), g = body.getContext("2d");
+  g.lineJoin = "round"; g.lineCap = "round";
+  g.strokeStyle = `rgb(${line})`; g.lineWidth = L * 2;
+  for (const key of order) { g.beginPath(); shapes[key](g); g.stroke(); }
+  if (patch) { const pat = g.createPattern(patch, "repeat"); pat.setTransform?.(new DOMMatrix().scale(k)); g.fillStyle = pat; }
+  else g.fillStyle = `rgb(${fill})`;
+  for (const key of order) { g.beginPath(); shapes[key](g); g.fill(); }
+  g.globalCompositeOperation = "source-atop";
+  // 얼굴과 같은 위→아래 명암
+  const grad = g.createLinearGradient(0, ty, 0, ty + th + HH * 0.2);
+  const sh = Math.max(-0.25, Math.min(0.25, shade * 1.5));
+  grad.addColorStop(0, sh < 0 ? "rgba(255,255,255,0)" : `rgba(0,0,0,${sh})`);
+  grad.addColorStop(1, sh < 0 ? `rgba(0,0,0,${-sh})` : "rgba(255,255,255,0)");
+  g.fillStyle = grad; g.fillRect(0, ty, S, th + HH * 0.3);
+  // 머리 아래 그림자
+  const rg = g.createRadialGradient(cx, headBottom - HH * 0.02, 0, cx, headBottom - HH * 0.02, tw * 0.55);
+  rg.addColorStop(0, `rgba(${line},0.22)`); rg.addColorStop(1, `rgba(${line},0)`);
+  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = "source-over";
+  // 팔·다리 이음새 주름선 (짧게)
+  g.strokeStyle = `rgba(${line},0.85)`; g.lineWidth = L * 0.8;
+  for (const sgn of [-1, 1]) {
+    g.beginPath(); g.arc(cx + sgn * tw * 0.5, ty + th * 0.4, tw * 0.13, sgn < 0 ? -0.2 : Math.PI - 0.9, sgn < 0 ? 0.9 : Math.PI + 0.2); g.stroke();
+    g.beginPath(); g.arc(cx + sgn * tw * 0.24, ty + th * 0.92, tw * 0.15, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+  }
+
+  const image = makeCanvas(S, S), og = image.getContext("2d");
+  og.drawImage(body, 0, 0);
+  og.imageSmoothingQuality = "high";
+  og.drawImage(base, bb[0], bb[1], hw, hh, hx, hy, HW, HH);
+
+  // 부위 지도: 같은 모양을 부위 색으로 (R 채널 = 칠하기 코드 × 20)
+  const labels = makeCanvas(S, S), lg = labels.getContext("2d");
+  lg.lineWidth = L * 2; lg.lineJoin = "round";
+  for (const key of order) {
+    const v = BRUSH_CODE[key] * 20; lg.fillStyle = lg.strokeStyle = `rgb(${v},0,0)`;
+    lg.beginPath(); shapes[key](lg); lg.stroke(); lg.fill();
+  }
+  const head = makeCanvas(S, S), hg = head.getContext("2d");
+  hg.drawImage(base, bb[0], bb[1], hw, hh, hx, hy, HW, HH);
+  hg.globalCompositeOperation = "source-in"; hg.fillStyle = `rgb(${BRUSH_CODE.head * 20},0,0)`; hg.fillRect(0, 0, S, S);
+  lg.drawImage(head, 0, 0);
+  return { image, labels };
+}
+/** 정규화된 부위 지도(빨강 = 코드 × 20) → 칠하기 배열 */
+export function paintFromLabelMap(map, base) {
+  const W = CANVAS, d = ctx2d(map).getImageData(0, 0, W, W).data, a = ctx2d(base).getImageData(0, 0, W, W).data;
+  const out = new Uint8Array(W * W);
+  for (let i = 0; i < W * W; i++) {
+    if (a[i * 4 + 3] <= 8 || d[i * 4 + 3] < 200) continue;   // 가장자리 섞인 색은 버림(부위가 엉뚱하게 튐)
+    const v = d[i * 4], c = Math.round(v / 20);
+    if (Math.abs(v - c * 20) <= 3 && c > 0 && c < BRUSHES.length) out[i] = c;
+  }
   return out;
 }
-
 
 /** 얼굴 면(+ 그 안의 눈·볼)이 그림 대부분이면 얼굴만 있는 그림 */
 export function isHeadOnly(base, face, R = flatRegions(base)) {

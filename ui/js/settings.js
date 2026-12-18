@@ -202,8 +202,15 @@ async function redraw() {
     busy(true, "몸을 그려 붙이는 중…");
     try {
       const made = E.synthBody(base);
-      candidate = await analyze(made, false);
-      candidate.orig = made;
+      candidate = await analyzeCleaned(made.image, false);   // 배경이 이미 투명하니 바로 인식
+      candidate.orig = made.image;
+      // 우리가 그린 몸이라 부위를 정확히 앎 → 그대로 칠하기로 (인식 오차 없음)
+      const lp = E.paintFromLabelMap(E.normalize(made.labels), candidate.base);
+      const r2 = candidate.rig;
+      r2.head_only = false;
+      r2.paint = E.encodePaint(lp); r2.paint_full = true;
+      E.rigFromPaint(candidate.base, r2, lp);
+      if (!r2.face) { r2.face = E.detectFace(candidate.base, E.segment(candidate.base, r2)); r2.blink = !!r2.face; }
       drawFit($("cmpOld"), base); drawFit($("cmpNew"), candidate.base);
       const so = E.assessRig(base, rig, { cutOff: !!rig.cut_off }).score;
       const sn = E.assessRig(candidate.base, candidate.rig, { cutOff: !!candidate.rig.cut_off }).score;
@@ -347,7 +354,7 @@ function animate(now) {
 }
 requestAnimationFrame(animate);
 
-// ── 부위 인식 편집기: 관절 점 / 🖌 칠하기 / 👆 클릭 지정 ──
+// ── 부위 인식 편집기: 🖌 칠하기 ──
 const ed = $("editor"), ES = 460, K = ES / E.CANVAS;
 const JCOL = j => j.endsWith("shoulder") || j.endsWith("elbow") || j.endsWith("hand") ? "#eb465a" : j.endsWith("hip") || j.endsWith("knee") || j.endsWith("foot") ? "#1eaa64" : j === "pelvis" ? "#3c82ff" : j.endsWith("eye") ? "#38d0ff" : "#ffb400";
 const limbOn = j => /shoulder|elbow|hand/.test(j) ? rig.has_arms !== false : /hip|knee|foot/.test(j) ? rig.has_legs !== false : true;
@@ -458,44 +465,6 @@ function stamp(bx, by) {
     for (let x = Math.max(0, Math.floor(bx - r)); x <= Math.min(W - 1, Math.ceil(bx + r)); x++)
       if ((x - bx) ** 2 + (y - by) ** 2 <= r * r) paintArr[y * W + x] = code;
 }
-/** 👆 클릭 지정: 클릭한 곳과 비슷한 색으로 이어진 영역 + 그 테두리 선까지 */
-function wandFill(bx, by) {
-  const W = E.CANVAS;
-  if (!basePix) basePix = base.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, W).data;
-  const d = basePix, s = Math.round(by) * W + Math.round(bx);
-  if (s < 0 || s >= W * W || d[s * 4 + 3] < 9) return false;
-  const lum = i => 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-  const seedDark = lum(s) < 70, sc = [d[s * 4], d[s * 4 + 1], d[s * 4 + 2]];
-  const ok = i => d[i * 4 + 3] > 8 && Math.max(Math.abs(d[i * 4] - sc[0]), Math.abs(d[i * 4 + 1] - sc[1]), Math.abs(d[i * 4 + 2] - sc[2])) <= 42 && (seedDark || lum(i) >= 70);
-  const mark = new Uint8Array(W * W), q = new Int32Array(W * W);
-  let qh = 0, qt = 0; mark[s] = 1; q[qt++] = s;
-  while (qh < qt) {
-    const i = q[qh++], x = i % W;
-    for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * W && !mark[j] && ok(j)) { mark[j] = 1; q[qt++] = j; }
-  }
-  // 영역 안에 갇힌 구멍(눈·볼·무늬)도 같은 부위로: 바깥에서 들어갈 수 없는 곳 = 구멍
-  {
-    const out = new Uint8Array(W * W); let h = 0, t = 0;
-    const push = i => { if (!out[i] && !mark[i]) { out[i] = 1; q[t++] = i; } };
-    for (let k = 0; k < W; k++) { push(k); push((W - 1) * W + k); push(k * W); push(k * W + W - 1); }
-    while (h < t) { const i = q[h++], x = i % W; if (x > 0) push(i - 1); if (x < W - 1) push(i + 1); if (i >= W) push(i - W); if (i < W * (W - 1)) push(i + W); }
-    for (let i = 0; i < W * W; i++) if (!out[i] && !mark[i] && d[i * 4 + 3] > 8) mark[i] = 2;
-  }
-  // 영역을 감싼 어두운 테두리 선도 같은 부위로
-  const code = E.BRUSH_CODE[curBrush], R = 6;
-  for (let i = 0; i < W * W; i++) {
-    if (mark[i]) { paintArr[i] = code; continue; }
-    if (d[i * 4 + 3] < 9 || (lum(i) >= 150 && d[i * 4 + 3] > 230)) continue;   // 어두운 선이나 가장자리 반투명 픽셀만
-    const x = i % W, y = (i / W) | 0;
-    let near = false;
-    for (let dy = -R; dy <= R && !near; dy++) for (let dx = -R; dx <= R && !near; dx++) {
-      const xx = x + dx, yy = y + dy;
-      if (xx >= 0 && yy >= 0 && xx < W && yy < W && mark[yy * W + xx] === 1) near = true;
-    }
-    if (near) paintArr[i] = code;
-  }
-  return true;
-}
 function commitPaint() {
   rig.paint = E.encodePaint(paintArr);
   // 팔·다리를 칠했으면 자동으로 '있음'
@@ -510,19 +479,6 @@ function commitPaint() {
   else if (rig.face?.painted) { rig.face = null; rig.blink = false; }   // 눈 칠을 다 지웠으면 깜빡임 없음
   applyRig();
 }
-/** 머리를 칠했으면: 목 = 칠한 머리 아래쪽 경계의 가운데, 머리 점 = 칠한 머리의 가운데 */
-function fitNeckToPaint() {
-  const W = E.CANVAS, H = E.BRUSH_CODE.head;
-  let n = 0, sx = 0, sy = 0, ymax = -1;
-  for (let i = 0; i < W * W; i++) if (paintArr[i] === H) { const x = i % W, y = (i / W) | 0; n++; sx += x; sy += y; if (y > ymax) ymax = y; }
-  if (n < 200) return;
-  // 칠한 머리 픽셀 중 바로 아래가 다른 부위(그림 있음)인 곳들 → 목
-  if (!basePix) basePix = base.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, W).data;
-  let bn = 0, bx = 0, by = 0;
-  for (let i = 0; i < W * (W - 3); i++) if (paintArr[i] === H && paintArr[i + 3 * W] !== H && basePix[(i + 3 * W) * 4 + 3] > 8) { bn++; bx += i % W; by += (i / W) | 0; }
-  rig.joints.head = [Math.round(sx / n * 10) / 10, Math.round(sy / n * 10) / 10];
-  if (bn > 5) rig.joints.neck = [Math.round(bx / bn * 10) / 10, Math.round(by / bn * 10) / 10];
-}
 
 ed.addEventListener("pointerdown", e => {
   if (!rig) return;
@@ -531,9 +487,7 @@ ed.addEventListener("pointerdown", e => {
   }
   if (e.button !== 0) return;
   const p = evPos(e);
-  if (mode === "joints") { dragJ = nearest(p); if (dragJ) ed.setPointerCapture(e.pointerId); drawEditor(); return; }
   pushUndo();
-  if (mode === "wand") { if (wandFill(p[0] / K, p[1] / K)) commitPaint(); else paintUndo.pop(); return; }
   stroking = true; lastPt = [p[0] / K, p[1] / K];
   paintLayer.getContext("2d").clearRect(0, 0, E.CANVAS, E.CANVAS);
   stamp(...lastPt); ed.setPointerCapture(e.pointerId); drawEditor();
@@ -552,17 +506,6 @@ ed.addEventListener("pointermove", e => {
     for (let s = 1; s <= steps; s++) stamp(lastPt[0] + (b[0] - lastPt[0]) * s / steps, lastPt[1] + (b[1] - lastPt[1]) * s / steps);
     lastPt = b; drawEditor(); return;
   }
-  if (mode !== "joints") return;
-  if (dragJ) {
-    const v = [Math.round(Math.min(511, Math.max(0, p[0] / K)) * 10) / 10, Math.round(Math.min(511, Math.max(0, p[1] / K)) * 10) / 10];
-    if (dragJ.endsWith("_eye")) { const e2 = rig.face[dragJ[0]]; e2[0] = v[0]; e2[1] = v[1]; }
-    else rig.joints[dragJ] = v;
-    showTip(dragJ, p); drawEditor();
-  } else {
-    const h = nearest(p);
-    if (h !== hoverJ) { hoverJ = h; ed.style.cursor = h ? "grab" : "crosshair"; drawEditor(); }
-    showTip(h, p);
-  }
 });
 ed.addEventListener("contextmenu", e => e.preventDefault());
 ed.addEventListener("wheel", e => { if (!rig) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, ...scrPos(e)); }, { passive: false });
@@ -574,7 +517,6 @@ addEventListener("keyup", e => { if (e.code === "Space") { spaceDown = false; ed
 ed.addEventListener("pointerup", () => {
   if (panning) { panning = null; ed.style.cursor = ""; return; }
   if (mode === "brush" && stroking) { stroking = false; commitPaint(); return; }
-  if (!dragJ) return; dragJ = null; rig.source = "manual"; applyRig();
 });
 ed.addEventListener("pointerleave", () => { hoverJ = null; cursorW = null; showTip(null); if (mode !== "joints") drawEditor(); });
 $("findApp").onclick = () => {
