@@ -59,18 +59,33 @@ pub fn cleanup() {
 }
 
 /// 새 exe 내려받기 → 현재 exe와 교체 → 2초 뒤 새 버전 실행 예약 (호출한 쪽에서 바로 종료해야 함)
-pub fn apply(rel: &Release) -> Result<(), String> {
+/// on_progress: 다운로드 진행률(0~100)
+pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
     let (exe, new, old) = exe_paths()?;
     let resp = ureq::get(&rel.url)
         .set("User-Agent", "DeskMate-updater")
         .timeout(Duration::from_secs(300))
         .call()
         .map_err(|e| format!("다운로드 실패: {e}"))?;
-    let mut bytes = Vec::new();
-    resp.into_reader()
-        .take(300 * 1024 * 1024)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("다운로드 실패: {e}"))?;
+    let total: usize = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut reader = resp.into_reader().take(300 * 1024 * 1024);
+    let mut bytes = Vec::with_capacity(total.max(1 << 20));
+    let mut buf = [0u8; 64 * 1024];
+    let mut last = 255u8;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("다운로드 실패: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if total > 0 {
+            let pct = ((bytes.len() * 100) / total).min(100) as u8;
+            if pct / 5 != last / 5 {
+                last = pct;
+                on_progress(pct);
+            }
+        }
+    }
     // 받은 파일이 Windows 실행 파일인지 확인 (MZ 헤더)
     if bytes.len() < 1_000_000 || &bytes[..2] != b"MZ" {
         return Err("받은 파일이 올바른 실행 파일이 아니에요".into());

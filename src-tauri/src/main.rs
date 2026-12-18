@@ -10,9 +10,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
-/// 화면에 알리기 (캐릭터 말풍선)
-fn notify(app: &AppHandle, msg: &str) {
-    let _ = app.emit("update-status", msg.to_string());
+/// 업데이트 중 표시: busy=true면 말풍선이 계속 떠 있음, pct는 진행률
+fn notify_busy(app: &AppHandle, busy: bool, text: &str) {
+    let _ = app.emit("update-busy", serde_json::json!({ "busy": busy, "text": text }));
 }
 
 /// 새 버전 확인 → 있으면 받아서 교체하고 다시 켬. 반환: 사람이 읽을 상태 문구
@@ -23,15 +23,26 @@ fn run_update(app: &AppHandle) -> String {
     let result = match updater::check() {
         Ok(None) => format!("최신 버전이에요 (v{})", updater::current()),
         Ok(Some(rel)) => {
-            notify(app, &format!("새 버전 v{} 받는 중…", rel.version));
-            match updater::apply(&rel) {
+            // 업데이트 중에는 설정 창을 닫고 캐릭터(또는 하얀 박스) 말풍선으로만 안내
+            if let Some(w) = app.get_webview_window("settings") {
+                let _ = w.close();
+            }
+            notify_busy(app, true, &format!("업데이트 중이에요…\nv{} 받는 중", rel.version));
+            let v = rel.version.clone();
+            let progress_app = app.clone();
+            match updater::apply(&rel, move |pct| {
+                notify_busy(&progress_app, true, &format!("업데이트 중이에요… {pct}%\nv{v} 받는 중"));
+            }) {
                 Ok(()) => {
-                    notify(app, &format!("v{} 설치 완료! 다시 켤게요", rel.version));
-                    std::thread::sleep(Duration::from_millis(1200));
+                    notify_busy(app, true, &format!("업데이트 중이에요\nv{} 설치 완료, 다시 켤게요", rel.version));
+                    std::thread::sleep(Duration::from_millis(1500));
                     app.exit(0);
                     format!("v{} 설치 완료", rel.version)
                 }
-                Err(e) => e,
+                Err(e) => {
+                    notify_busy(app, false, "");
+                    format!("업데이트 실패: {e}")
+                }
             }
         }
         Err(e) => e,

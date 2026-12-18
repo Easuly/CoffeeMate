@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 - 2026-12-18
+
+- While an update installs, the settings window closes and the character (or the empty white box) keeps a speech bubble saying the update is in progress, with download percentage.
+
 ## 0.3.2 - 2026-12-18
 
 - Fixed the app icon not showing on `DeskMate.exe` in File Explorer: small icon sizes are now stored as bitmaps instead of PNG.

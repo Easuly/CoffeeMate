@@ -12,6 +12,7 @@ let cfg = loadConfig();
 let puppet = null, ctx = cv.getContext("2d");
 let state = null, bubbleUntil = 0, comment = "", hover = false;
 let poseTimer = null, dirty = true, lastDraw = 0;
+let updatingText = "";   // 업데이트 중이면 말풍선을 이 문구로 고정
 
 // ── 창 크기/배치 ──
 function layout() {
@@ -77,6 +78,7 @@ function showBubble(text = "", seconds = 5) {
   setTimeout(refreshText, seconds * 1000 + 60);
 }
 function refreshText(force = false) {
+  if (updatingText) { bubble.textContent = updatingText; bubble.classList.add("show"); return; }
   if (!puppet) { bubble.textContent = ONBOARD; bubble.classList.add("show"); return; }
   const st = workStatus(cfg);
   if (st.state !== state) {
@@ -187,6 +189,10 @@ channel.onmessage = ev => {
 let appVersion = "";
 if (tauri) {
   tauri.event?.listen("update-status", ev => showBubble(String(ev.payload), 15)).catch(() => {});
+  tauri.event?.listen("update-busy", ev => {
+    updatingText = ev.payload?.busy ? String(ev.payload.text || "업데이트 중이에요…") : "";
+    refreshText();
+  }).catch(() => {});
   const info = await invoke("app_info").catch(() => null);
   appVersion = info?.version || "";
   if (info?.updated) setTimeout(() => showBubble(`업데이트 완료! v${appVersion}`, 8), 1500);
