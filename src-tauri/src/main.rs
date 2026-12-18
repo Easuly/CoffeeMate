@@ -76,11 +76,13 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("mate.html".into()))
         .title("CoffeeMate 설정")
         .inner_size(980.0, 720.0)
         .min_inner_size(860.0, 600.0)
         .center()
+        // 최대화 막기 (크기 조절은 가능)
+        .maximizable(false)
         // Windows 아크릴(뒤가 흐리게 비치는 유리) 효과
         .transparent(true)
         .effects(
@@ -138,7 +140,11 @@ fn main() {
             // 켜고 10초 뒤, 그 뒤로 3시간마다 새 버전 확인 (디버그 빌드에서는 안 함)
             if !cfg!(debug_assertions) {
                 let handle = app.handle().clone();
+                let just_updated = std::env::args().any(|a| a == "--updated");
                 std::thread::spawn(move || {
+                    if just_updated {
+                        std::thread::sleep(Duration::from_secs(3 * 60 * 60));
+                    }
                     std::thread::sleep(Duration::from_secs(10));
                     loop {
                         let _ = run_update(&handle);

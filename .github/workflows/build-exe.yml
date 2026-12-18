@@ -20,11 +20,13 @@ jobs:
         run: |
           $v = "0.4.${{ github.run_number }}"
           $c = Get-Content src-tauri/Cargo.toml -Raw
-          $c = [regex]::Replace($c, '(?m)^version = ".*"$', "version = `"$v`"")
+          $c = [regex]::Replace($c, '(?m)^version = "[^"]*"', "version = `"$v`"")
           Set-Content src-tauri/Cargo.toml $c -NoNewline
           $t = Get-Content src-tauri/tauri.conf.json -Raw
           $t = [regex]::Replace($t, '"version": "[^"]*"', "`"version`": `"$v`"")
           Set-Content src-tauri/tauri.conf.json $t -NoNewline
+          if (-not (Select-String -Path src-tauri/Cargo.toml -Pattern "version = `"$v`"" -Quiet)) { throw "Cargo.toml 버전 변경 실패" }
+          if (-not (Select-String -Path src-tauri/tauri.conf.json -Pattern "`"version`": `"$v`"" -Quiet)) { throw "tauri.conf.json 버전 변경 실패" }
           "VERSION=$v" >> $env:GITHUB_ENV
       - name: Build
         working-directory: src-tauri

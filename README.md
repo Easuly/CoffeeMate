@@ -31,6 +31,11 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18
+
+- Fixed the settings window on Windows and the version number in release builds.
+- Windows can no longer be maximized.
+
 ### 0.4 - 2026-12-18
 
 - Renamed from DeskMate to CoffeeMate. Your character and settings carry over.

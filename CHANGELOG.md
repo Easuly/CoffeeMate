@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-18
+
+- Fixed the settings window showing the character page on Windows: both windows share one page and pick their screen by window label.
+- Fixed the version number stuck at 0.3.0 in release builds (CRLF line endings broke the version step), which could make the app update itself repeatedly. The build now fails if the version is not applied.
+- After an update the app waits before checking again.
+- Windows can no longer be maximized.
+
 ## 0.4 - 2026-12-18
 
 - Renamed from DeskMate to CoffeeMate (app, window titles, executable, repository).

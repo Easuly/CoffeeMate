@@ -2,123 +2,61 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>CoffeeMate 설정</title>
+<title>CoffeeMate</title>
 <link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="css/common.css">
-<link rel="stylesheet" href="css/settings.css">
+<style id="mateStyle">
+  html, body { background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  #root { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; transition: opacity .2s; }
+  /* 말풍선: 아크릴 유리 느낌 */
+  #bubble {
+    position: absolute; left: 50%; bottom: calc(var(--S) + 44px); transform: translateX(-50%) translateY(4px) scale(.96);
+    width: max-content; max-width: calc(100vw - 12px); padding: 8px 13px; word-break: keep-all; border-radius: 14px; text-align: center; white-space: pre-line;
+    font-size: 13px; font-weight: 650; line-height: 1.38; letter-spacing: -0.2px; color: #222634;
+    background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(246,248,253,.86));
+    border: 1px solid rgba(255,255,255,.95);
+    box-shadow: 0 6px 18px rgba(20,30,60,.18), 0 1px 0 rgba(255,255,255,.9) inset, 0 0 0 1px rgba(20,30,60,.08);
+    opacity: 0; transition: opacity .22s ease, transform .22s ease; pointer-events: none;
+  }
+  #bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg);
+    background: rgba(247,249,253,.92); border-right: 1px solid rgba(20,30,60,.08); border-bottom: 1px solid rgba(20,30,60,.08);
+  }
+  #bubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  #stage { position: absolute; bottom: 38px; left: 50%; transform: translateX(-50%); width: var(--S); height: var(--S); }
+  #cv { width: 100%; height: 100%; display: block; }
+  /* 처음 실행: 하얀 박스 */
+  #empty {
+    position: absolute; inset: 14px; border-radius: 22px; display: none; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #ffffff, #f4f6fa); border: 1px solid rgba(20,30,60,.1);
+    box-shadow: 0 10px 24px rgba(20,30,60,.16), 0 1px 0 #fff inset;
+  }
+  #empty::before { content: ""; position: absolute; inset: 14px; border: 2.5px dashed #c9cfdb; border-radius: 14px; }
+  #empty span { font-size: 38px; font-weight: 300; color: #aab1c0; }
+  .empty #empty { display: flex; }
+  .empty #cv, .empty #tag { display: none; }
+  /* 퇴근 태그 */
+  #tag {
+    position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); padding: 4px 13px 7px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; color: #fff; white-space: nowrap; letter-spacing: -0.1px;
+    background: rgba(28,32,44,.78); box-shadow: 0 4px 12px rgba(0,0,0,.2), 0 0 0 1px rgba(255,255,255,.08) inset;
+  }
+  #tag.hot { background: linear-gradient(135deg, rgba(255,122,89,.95), rgba(255,92,138,.95)); }
+  #bar { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2.5px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: linear-gradient(90deg, #6fe3a8, #8ef0c0); transition: width .6s; }
+  /* 브라우저 미리보기용 메뉴 (Tauri에서는 Windows 기본 메뉴 사용) */
+  #fallbackMenu { position: fixed; z-index: 9; display: none; min-width: 160px; padding: 5px; border-radius: 10px; background: var(--glass-strong); box-shadow: var(--shadow); font-size: 13px; }
+  #fallbackMenu div { padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  #fallbackMenu div:hover { background: rgba(79,124,255,.12); }
+</style>
 </head>
 <body>
-<div class="app">
-  <nav class="side">
-    <div class="brand"><img class="logo" src="favicon.png" alt=""><div><b>CoffeeMate</b><small>퇴근까지 함께</small></div></div>
-    <button class="nav on" data-tab="character"><i>🖼</i>캐릭터</button>
-    <button class="nav" data-tab="rig"><i>🦴</i>부위 인식</button>
-    <button class="nav" data-tab="time"><i>⏰</i>근무 시간</button>
-    <button class="nav" data-tab="display"><i>✨</i>표시</button>
-    <button class="nav" data-tab="ai"><i>🔑</i>온라인 AI</button>
-    <div class="grow"></div>
-    <div class="saved" id="saved">자동 저장됨</div>
-    <div class="ver" id="ver"></div>
-  </nav>
-
-  <main>
-    <!-- 캐릭터 -->
-    <section class="tab on" id="tab-character">
-      <header><h1>캐릭터</h1><p>이미지 한 장만 넣으면 머리·몸통·팔·다리를 알아서 찾아 움직여요.</p></header>
-      <div class="card drop" id="drop">
-        <div class="src"><canvas id="srcCv" width="320" height="320"></canvas><div class="srcEmpty" id="srcEmpty">이미지 없음</div></div>
-        <div class="dropInfo">
-          <h2>캐릭터 이미지 넣기</h2>
-          <p>여기로 끌어다 놓거나 버튼을 눌러 고르세요.<br>정면으로 서 있는 그림일수록 잘 인식돼요. (PNG·JPG·WEBP)</p>
-          <div class="row">
-            <label class="btn primary">이미지 고르기<input type="file" id="file" accept="image/*" hidden></label>
-            <button class="btn ghost" id="btnClear">캐릭터 지우기</button>
-          </div>
-          <div class="steps" id="steps">
-            <div data-step="bg">배경 지우기</div><div data-step="sil">실루엣·색 분석</div><div data-step="ai">로컬 AI 관절 인식</div><div data-step="fit">관절 다듬기</div>
-          </div>
-          <p class="status" id="charStatus"></p>
-        </div>
-      </div>
-      <div class="card">
-        <h3>포즈 미리보기 <small>시간대에 따라 알아서 바뀌어요 · 누르면 화면 캐릭터에도 적용</small></h3>
-        <div class="gallery" id="gallery"></div>
-      </div>
-    </section>
-
-    <!-- 부위 인식 -->
-    <section class="tab" id="tab-rig">
-      <header><h1>부위 인식</h1><p>색칠된 영역이 함께 움직이는 부위예요. 점을 끌어서 관절 위치를 고칠 수 있어요.</p></header>
-      <div class="rigWrap">
-        <div class="card editorCard">
-          <canvas id="editor"></canvas>
-          <div class="tip" id="tip"></div>
-        </div>
-        <div class="rigSide">
-          <div class="card">
-            <h3>다시 인식</h3>
-            <div class="row"><button class="btn" id="btnAuto">로컬 AI로 다시 찾기</button><button class="btn ghost" id="btnOnline" title="온라인 AI 탭에 키가 있어야 해요">온라인 AI</button></div>
-            <p class="note" id="rigInfo"></p>
-          </div>
-          <div class="card">
-            <h3>부위</h3>
-            <label class="sw"><input type="checkbox" id="hasArms"><span></span>팔 있음</label>
-            <label class="sw"><input type="checkbox" id="hasLegs"><span></span>다리 있음</label>
-            <label class="sw"><input type="checkbox" id="showParts" checked><span></span>부위 색으로 보기</label>
-            <div class="legend" id="legend"></div>
-          </div>
-          <div class="card">
-            <h3>미리보기</h3>
-            <select id="previewPose"></select>
-            <canvas id="rigPreview"></canvas>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 근무 시간 -->
-    <section class="tab" id="tab-time">
-      <header><h1>근무 시간</h1><p>캐릭터 아래에 퇴근까지 남은 시간이 표시돼요. 퇴근 시간이 되면 '퇴근!' 포즈로 바뀌어요.</p></header>
-      <div class="card form">
-        <label>출근<input type="time" data-cfg="work_start"></label>
-        <label>퇴근<input type="time" data-cfg="work_end"></label>
-        <label>점심 시작<input type="time" data-cfg="lunch_start"></label>
-        <label>점심 끝<input type="time" data-cfg="lunch_end"></label>
-        <div class="full"><span class="lbl">근무 요일</span><div class="chips" id="days"></div></div>
-      </div>
-      <div class="card"><h3>지금 상태</h3><p class="big" id="nowStatus"></p></div>
-    </section>
-
-    <!-- 표시 -->
-    <section class="tab" id="tab-display">
-      <header><h1>표시</h1><p>캐릭터 크기, 움직임, 말풍선 같은 화면 설정이에요.</p></header>
-      <div class="card form">
-        <label class="full">캐릭터 크기 <b id="sizeVal"></b><input type="range" min="90" max="300" step="5" data-cfg="size"></label>
-        <label class="full">불투명도 <b id="opVal"></b><input type="range" min="0.3" max="1" step="0.05" data-cfg="opacity"></label>
-        <label>포즈 바뀌는 주기 (분)<input type="number" min="1" max="60" data-cfg="pose_interval_min"></label>
-      </div>
-      <div class="card">
-        <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>잔잔하게 움직이기 <small>숨쉬기·타자·커피 한 모금 같은 작은 동작</small></label>
-        <label class="sw"><input type="checkbox" data-cfg="bubble_always"><span></span>말풍선 항상 표시 <small>끄면 마우스를 올리거나 포즈가 바뀔 때만</small></label>
-        <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>
-        <label class="sw"><input type="checkbox" data-cfg="locked"><span></span>위치 잠금 <small>드래그로 안 움직이게</small></label>
-        <label class="sw" id="autostartRow"><input type="checkbox" id="autostart"><span></span>Windows 시작할 때 자동 실행</label>
-        <p class="note">캐릭터 조작: 드래그 = 이동 · 클릭 = 한마디 · 더블클릭 = 포즈 바꾸기 · 우클릭 = 메뉴</p>
-      </div>
-    </section>
-
-    <!-- 온라인 AI -->
-    <section class="tab" id="tab-ai">
-      <header><h1>온라인 AI <span class="badge">선택</span></h1><p>없어도 돼요. 기본 인식은 앱 안에 들어 있는 로컬 AI로 인터넷 없이 해요.</p></header>
-      <div class="card form">
-        <label class="full">OpenRouter API 키<input type="password" data-cfg="api_key" placeholder="sk-or-…"></label>
-        <label class="full">관절 인식 모델<input type="text" data-cfg="vision_model"></label>
-      </div>
-      <div class="card"><p class="note">· '부위 인식' 탭의 <b>온라인 AI</b> 버튼에서만 쓰여요 (요청 1번).<br>· 로컬 AI가 잘 못 잡는 독특한 캐릭터에 써보세요.<br>· 키는 이 PC에만 저장돼요.</p></div>
-    </section>
-  </main>
+<div id="root" class="empty">
+  <div id="bubble"></div>
+  <div id="stage"><canvas id="cv"></canvas><div id="empty"><span>+</span></div></div>
+  <div id="tag"><span id="tagText"></span><div id="bar"><i></i></div></div>
 </div>
-<div class="busy" id="busy"><div class="spinner"></div><span id="busyText">처리 중…</span></div>
-<script type="module" src="js/settings.js"></script>
+<div id="fallbackMenu"></div>
+<script type="module" src="js/boot.js"></script>
 </body>
 </html>
