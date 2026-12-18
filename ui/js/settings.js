@@ -129,7 +129,11 @@ async function analyzeCleaned(cleaned, show = true) {
   // 눈을 찾았으면 그걸 기준으로 목·머리 위치를 바로잡음 (머리 큰 캐릭터)
   const regions = E.flatRegions(b);   // 색 면 분석은 한 번만
   if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face, regions)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
-  E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
+  if (E.isHeadOnly(b, result.rig.face, regions)) {
+    result.rig.head_only = true; result.rig.has_arms = false; result.rig.has_legs = false;
+    if (!result.rig.face) { result.rig.face = E.detectFace(b, E.segment(b, result.rig)); result.rig.blink = !!result.rig.face; }
+  }
+  else E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
   return { base: b, rig: result.rig, used: result.used, cleaned };
 }
 
@@ -173,14 +177,44 @@ function showAssess() {
   $("assessScore").textContent = score + "점";
   $("assessLabel").textContent = "리깅 적합도 · " + label;
   $("assessIssues").innerHTML = issues.map(t => `<li>${t}</li>`).join("");
+  syncRedrawButton();
 }
 function drawFit(canvas, b) {
   const g = canvas.getContext("2d"); g.clearRect(0, 0, canvas.width, canvas.height);
   g.drawImage(b, 0, 0, canvas.width, canvas.height);
 }
 let candidate = null;
+/** 로컬로 할 수 있는 다시 그리기인지: 얼굴만 있거나 팔다리가 하나도 없는 그림 */
+const needsBody = () => rig && base && (rig.head_only || (!rig.has_arms && !rig.has_legs) || E.rigLevel(base, rig) === "simple");
+function syncRedrawButton() {
+  if (!rig) return;
+  const local = needsBody();
+  $("btnRedraw").textContent = local ? "🧸 몸 만들어 붙이기 (이 PC에서 바로)" : "✨ 리깅용으로 다시 그리기 (온라인 AI)";
+  $("btnRedraw").hidden = !local && !cfg.api_key;
+  $("redrawNote").textContent = local ? "인터넷·키 없이, 캐릭터의 색과 선 굵기에 맞춰 몸통·팔·다리를 그려 붙여요."
+    : cfg.api_key ? "같은 캐릭터를 정면·팔다리가 잘 보이는 자세로 AI가 다시 그려요 (온라인 AI 키 사용)"
+    : "'부위 인식' 탭에서 칠해서 다듬으면 이 PC에서 바로 고칠 수 있어요.";
+}
 async function redraw() {
   if (!base) return;
+  if (needsBody()) {   // 로컬: 몸 만들기
+    $("redrawModal").hidden = true;
+    busy(true, "몸을 그려 붙이는 중…");
+    try {
+      const made = E.synthBody(base);
+      candidate = await analyze(made, false);
+      candidate.orig = made;
+      drawFit($("cmpOld"), base); drawFit($("cmpNew"), candidate.base);
+      const so = E.assessRig(base, rig, { cutOff: !!rig.cut_off }).score;
+      const sn = E.assessRig(candidate.base, candidate.rig, { cutOff: !!candidate.rig.cut_off }).score;
+      $("cmpOldScore").textContent = `· ${so}점`; $("cmpNewScore").textContent = `· ${sn}점`;
+      $("btnAgain").style.display = "none";
+      $("redrawModal").hidden = false;
+    } catch (e) { $("redrawNote").textContent = "몸 만들기 실패: " + e.message; }
+    finally { busy(false); }
+    return;
+  }
+  $("btnAgain").style.display = "";
   if (!cfg.api_key) {
     document.querySelector('[data-tab="ai"]').click();
     $("aiHint").textContent = "다시 그리기를 쓰려면 여기에 OpenRouter API 키를 넣어주세요.";
@@ -213,7 +247,7 @@ $("btnUseNew").onclick = async () => {
   await saveCharacter(candidate.base, candidate.rig);   // 원본(source)은 그대로 두고 다음 다시 그리기 참고용으로 씀
   await saveCanvas("editsrc", candidate.orig); await saveCanvas("cleaned", candidate.cleaned);   // 배경 다듬기는 다시 그린 그림 기준
   setCharacter(candidate.base, candidate.rig);
-  $("charStatus").textContent = "다시 그린 그림으로 바꿨어요.";
+  $("charStatus").textContent = "새 그림으로 바꿨어요.";
   candidate = null;
 };
 

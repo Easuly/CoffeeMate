@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (10)
+
+- Works fully offline: face-only drawings get a matching body drawn on this PC, no API key needed.
+
 ### 0.4.x - 2026-12-18 (9)
 
 - Paint-only part editing with an eye brush, a character that stretches without splitting, and a skeleton that adapts to simple or full-body characters.

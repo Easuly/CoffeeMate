@@ -444,7 +444,7 @@ export function assessRig(base, rig, { cutOff = false } = {}) {
   const H = bb[3] - bb[1], Wd = bb[2] - bb[0];
   let score = 100;
   const opaque = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[y * P.W + x]; };
-  if (rig.head_only) { score -= 25; issues.push("얼굴(머리)만 있는 그림이에요 — 다시 그리기로 몸을 만들 수 있어요"); }
+  if (rig.head_only) { score -= 25; issues.push("얼굴(머리)만 있는 그림이에요 — '몸 만들어 붙이기'로 이 PC에서 바로 몸을 만들 수 있어요"); }
   if (rig.has_arms === false) { score -= 30; issues.push("팔을 찾지 못했어요"); }
   else {
     // 아랫팔에서 몸 쪽으로 조금 떨어진 곳이 비어 있으면 팔이 몸에서 떨어진 것
@@ -1023,6 +1023,7 @@ export function refineArmsByRegions(base, rig, face, R = flatRegions(base)) {
     if (r.n < 0.002 * total || r.n > 0.05 * total) continue;
     if (r.n / (w * h) < 0.5 || Math.max(w / h, h / w) > 2.2) continue;
     if (r.cy < J.neck[1] - 0.05 * H || r.cy > J.pelvis[1] + 0.25 * (bb[3] - J.pelvis[1])) continue;
+    if ((adj.get(id)?.size || 0) <= 1) continue;   // 한 면 안에 갇힌 무늬(볼·눈)는 앞발이 아님
     if (Math.abs(r.cx - axis) < 0.08 * bw) continue;
     cands.push(r);
   }
@@ -1183,6 +1184,79 @@ export function rigLevel(base, rig) {
   const leg = rig.has_legs !== false ? Math.max(len("l_hip", "l_knee", "l_foot"), len("r_hip", "r_knee", "r_foot")) / Hc : 0;
   const m = Math.max(arm, leg);
   return m < 0.12 ? "simple" : m < 0.24 ? "chibi" : "full";
+}
+
+
+// ───────────────────────── 로컬 몸 만들기 (얼굴만 있는 그림 → 몸·팔·다리 붙이기) ─────────────────────────
+/** 인터넷·AI 없이: 캐릭터의 주 색·선 색·선 굵기를 읽어서 같은 그림체로 몸통·팔·다리를 그려 붙임 */
+export function synthBody(base) {
+  const bb = alphaBBox(base); if (!bb) throw new Error("캐릭터가 비어 있어요");
+  const W = CANVAS, N = W * W, R = flatRegions(base), { data } = R;
+  // 주 색: 가장 큰 면의 평균색
+  const big = R.regs.filter(r => r.n > 0).sort((a, b) => b.n - a.n)[0];
+  const acc = [0, 0, 0]; let n = 0;
+  const lineCols = [];
+  for (let i = 0; i < N; i++) {
+    if (data[i * 4 + 3] < 200) continue;
+    if (big && R.rid[i] === big.id) { acc[0] += data[i * 4]; acc[1] += data[i * 4 + 1]; acc[2] += data[i * 4 + 2]; n++; }
+    else if (R.rid[i] < 0) lineCols.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+  }
+  const fill = n ? acc.map(v => Math.round(v / n)) : [240, 240, 240];
+  const line = lineCols.length > 30 ? [0, 1, 2].map(k => Math.round(median(lineCols.map(c => c[k])))) : fill.map(v => Math.round(v * 0.45));
+  // 선 굵기: 선 픽셀 수 ÷ 둘레(대략)
+  const hw = bb[2] - bb[0], hh = bb[3] - bb[1];
+  const perim = Math.PI * (hw + hh) / 2 * 1.6;
+  const lw = Math.max(2, Math.min(hw * 0.03, lineCols.length / Math.max(1, perim)));
+  // 새 그림: 머리는 위쪽에, 그 아래에 몸
+  const S = 1024, out = makeCanvas(S, S), g = out.getContext("2d");
+  const k = Math.min((S * 0.62) / hw, (S * 0.55) / hh), HW = hw * k, HH = hh * k, L = lw * k;
+  const hx = (S - HW) / 2, hy = S * 0.04;
+  const cx = S / 2, headBottom = hy + HH;
+  const bw = HW * 0.5, bh = HH * 0.5, by = headBottom - HH * 0.14;   // 몸통 윗변(머리에 살짝 가려짐)
+  g.lineJoin = "round"; g.lineCap = "round"; g.lineWidth = L;
+  g.fillStyle = `rgb(${fill})`; g.strokeStyle = `rgb(${line})`;
+  const shape = path => { g.beginPath(); path(); g.fill(); g.stroke(); };
+  const capsule = (x1, y1, x2, y2, r) => shape(() => {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    g.arc(x1, y1, r, a + Math.PI / 2, a - Math.PI / 2); g.arc(x2, y2, r, a - Math.PI / 2, a + Math.PI / 2); g.closePath();
+  });
+  // 다리 (몸통 뒤)
+  const legR = bw * 0.17, legY = by + bh * 0.82, legLen = HH * 0.2;
+  for (const sgn of [-1, 1]) capsule(cx + sgn * bw * 0.24, legY, cx + sgn * bw * 0.26, legY + legLen, legR);
+  // 몸통
+  shape(() => g.ellipse(cx, by + bh / 2, bw / 2, bh / 2, 0, 0, Math.PI * 2));
+  // 팔 (몸통 옆에 따로 보이게, 살짝 벌림)
+  const armR = bw * 0.13, sy = by + bh * 0.22, armLen = HH * 0.3;
+  for (const sgn of [-1, 1]) {
+    const x1 = cx + sgn * bw * 0.46, a = (90 - 28) * Math.PI / 180;
+    capsule(x1, sy, x1 + sgn * Math.cos(a) * armLen, sy + Math.sin(a) * armLen, armR);
+  }
+  // 머리 (맨 위)
+  g.imageSmoothingQuality = "high";
+  g.drawImage(base, bb[0], bb[1], hw, hh, hx, hy, HW, HH);
+  return out;
+}
+
+
+/** 얼굴 면(+ 그 안의 눈·볼)이 그림 대부분이면 얼굴만 있는 그림 */
+export function isHeadOnly(base, face, R = flatRegions(base)) {
+  const W = CANVAS;
+  // 눈을 못 찾았으면 가장 큰 면을 얼굴로 봄
+  const F = face ? regionNear(R, (face.l[0] + face.r[0]) / 2, (face.l[1] + face.r[1]) / 2 + Math.max(face.l[3], face.r[3]) * 1.5, 12)
+    : R.regs.reduce((best, r) => (r.n > (best >= 0 ? R.regs[best].n : 0) ? r.id : best), -1);
+  if (F < 0) return false;
+  const f = R.regs[F];
+  let inBox = 0, total = 0;
+  for (let i = 0; i < W * W; i++) {
+    if (R.own[i] < 0) continue;
+    total++;
+    const x = i % W, y = (i / W) | 0;
+    if (x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1) inBox++;
+  }
+  // 얼굴 상자 아래로 삐져나온 게 거의 없으면(귀·뿔처럼 위쪽은 괜찮음) 몸이 없는 것
+  let below = 0;
+  for (let i = 0; i < W * W; i++) if (R.own[i] >= 0 && ((i / W) | 0) > f.y1 + 4) below++;
+  return inBox / total > 0.6 && below / total < 0.06;
 }
 
 // ───────────────────────── 눈 찾기 (깜빡임용) ─────────────────────────

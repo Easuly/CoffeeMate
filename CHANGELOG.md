@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (10)
+
+- Local-first: everything works without the internet or an API key. Online AI is now optional.
+- "Add a body" (local): for face-only or limbless drawings, CoffeeMate reads the main color, line color and line width of the character and draws a matching torso, arms and legs under the head. In tests a face-only drawing went from 10 to 100 points on the rigging score.
+- Face-only drawings are detected from the color areas even when no eyes are found.
+- Cheeks and other spots inside the face are no longer mistaken for front paws.
+
 ## 0.4.x - 2026-12-18 (9)
 
 - Parts are now edited by painting only. Click-to-assign and joint-point dragging were removed; the whole character starts painted from the automatic recognition, and joints are computed from the painted shapes (where parts touch = joints, farthest point = hands and feet).

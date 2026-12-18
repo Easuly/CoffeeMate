@@ -202,12 +202,12 @@ export const SETTINGS_HTML = `
     <p class="note">다시 그린 그림은 디테일이 조금 달라질 수 있어요. 마음에 드는 쪽을 골라주세요.</p>
     <div class="compare">
       <figure><canvas id="cmpOld" width="300" height="300"></canvas><figcaption>지금 그림 <b id="cmpOldScore"></b></figcaption></figure>
-      <figure><canvas id="cmpNew" width="300" height="300"></canvas><figcaption>다시 그린 그림 <b id="cmpNewScore"></b></figcaption></figure>
+      <figure><canvas id="cmpNew" width="300" height="300"></canvas><figcaption>새 그림 <b id="cmpNewScore"></b></figcaption></figure>
     </div>
     <div class="row end">
       <button class="btn ghost" id="btnKeep">지금 그림 유지</button>
       <button class="btn" id="btnAgain">한 번 더 그리기</button>
-      <button class="btn primary" id="btnUseNew">다시 그린 그림 쓰기</button>
+      <button class="btn primary" id="btnUseNew">새 그림 쓰기</button>
     </div>
   </div>
 </div>
