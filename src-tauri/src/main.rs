@@ -5,7 +5,7 @@ mod updater;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tauri::window::{Color, Effect, EffectsBuilder};
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_window_state::StateFlags;
 
@@ -85,14 +85,8 @@ fn show_settings(app: &AppHandle) -> Result<(), String> {
         .center()
         // 최대화 막기 (크기 조절은 가능)
         .maximizable(false)
-        // Windows 아크릴(뒤가 흐리게 비치는 유리) 효과
-        .transparent(true)
-        .effects(
-            EffectsBuilder::new()
-                .effect(Effect::Acrylic)
-                .color(Color(18, 20, 28, 190))
-                .build(),
-        )
+        // 불투명 창 + CSS 배경: 아크릴은 창 크기를 키우면 예전 크기만큼만 칠해지는 문제가 있어서 뺌
+        .background_color(Color(18, 20, 27, 255))
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())

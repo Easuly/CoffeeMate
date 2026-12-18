@@ -8,8 +8,9 @@ const CANVAS = 512;
 /** 자식 → [부모, 꿰매는 방식] ("all": 맞닿은 경계 전체, "joint": 관절 둘레만) */
 const PARENT = {
   head: ["torso", "all"], l_ear: ["head", "all"], r_ear: ["head", "all"], tail: ["torso", "all"],
-  l_uarm: ["torso", "joint"], r_uarm: ["torso", "joint"], l_farm: ["l_uarm", "all"], r_farm: ["r_uarm", "all"],
-  l_thigh: ["torso", "joint"], r_thigh: ["torso", "joint"], l_shin: ["l_thigh", "all"], r_shin: ["r_thigh", "all"],
+  // 모든 부위를 맞닿은 경계 전체로 꿰맴 → 끊기지 않고 고무처럼 늘어남
+  l_uarm: ["torso", "all"], r_uarm: ["torso", "all"], l_farm: ["l_uarm", "all"], r_farm: ["r_uarm", "all"],
+  l_thigh: ["torso", "all"], r_thigh: ["torso", "all"], l_shin: ["l_thigh", "all"], r_shin: ["r_thigh", "all"],
 };
 const ROOT_JOINT = { l_uarm: "l_shoulder", r_uarm: "r_shoulder", l_thigh: "l_hip", r_thigh: "r_hip" };
 const BONE = {
@@ -186,6 +187,34 @@ export class Deformer {
     this.warm = false;
     this.prevQ = null; this.off = new Float64Array(mesh.n * 2); this.vel = new Float64Array(mesh.n * 2); this.R = new Float32Array(mesh.n * 2);
   }
+  /** (x,y) 둘레 그물 점들이 실제로 어떻게 움직였는지를 가장 잘 맞추는 2x3 행렬 (눈꺼풀을 늘어난 얼굴에 맞춤) */
+  localAffine(x, y, r) {
+    const { n, P } = this.m, Q = this.lastR || this.Q;
+    let S = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, su = 0, sv = 0, sxu = 0, syu = 0, sxv = 0, syv = 0;
+    for (let rad = r; rad < r * 4 && S < 6; rad *= 1.6) {
+      S = sx = sy = sxx = sxy = syy = su = sv = sxu = syu = sxv = syv = 0;
+      for (let i = 0; i < n; i++) {
+        const px = P[i * 2] - x, py = P[i * 2 + 1] - y, d2 = px * px + py * py;
+        if (d2 > rad * rad) continue;
+        const w = 1 - Math.sqrt(d2) / rad, u = Q[i * 2], v = Q[i * 2 + 1];
+        S += w; sx += w * px; sy += w * py; sxx += w * px * px; sxy += w * px * py; syy += w * py * py;
+        su += w * u; sv += w * v; sxu += w * px * u; syu += w * py * u; sxv += w * px * v; syv += w * py * v;
+      }
+    }
+    if (S < 3) return null;
+    // [a c e; b d f] · [px py 1] ≈ [u v]  (정규방정식 3x3)
+    const A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, S]];
+    const det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+    if (Math.abs(det) < 1e-6) return null;
+    const solve = (b0, b1, b2) => {
+      const d = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      const col = (k) => A.map((row, i) => row.map((v, j) => (j === k ? [b0, b1, b2][i] : v)));
+      return [d(col(0)) / det, d(col(1)) / det, d(col(2)) / det];
+    };
+    const [a, c, e0] = solve(sxu, syu, su), [b, dd, f0] = solve(sxv, syv, sv);
+    // 기준점을 (x,y)로 옮겨둔 것을 되돌림: u = a(X-x) + c(Y-y) + e0
+    return [a, b, c, dd, e0 - a * x - c * y, f0 - b * x - dd * y];
+  }
   /** 출렁임(관성): 빨리 움직인 만큼 말랑한 곳이 뒤처졌다가 스프링처럼 돌아옴. 그릴 위치를 돌려줌 */
   jiggle(dt, amount = 1, gy = 0) {   // gy: 화면에서 통째로 위아래로 움직인 양(점프)
     const { n, soft, step } = this.m, Q = this.Q, o = this.off, v = this.vel, R = this.R;
@@ -205,6 +234,7 @@ export class Deformer {
       R[i] = Q[i] + o[i];
       pq[i] = Q[i];
     }
+    this.lastR = R;
     this.moving = moving / n > 0.02;
     return R;
   }

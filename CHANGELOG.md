@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (9)
+
+- Parts are now edited by painting only. Click-to-assign and joint-point dragging were removed; the whole character starts painted from the automatic recognition, and joints are computed from the painted shapes (where parts touch = joints, farthest point = hands and feet).
+- New "Eye" brush: paint the eyes to choose exactly where the character blinks. Detected eyes start pre-painted.
+- Every part is stitched to its parent along the whole shared edge, so the character never splits apart; it stretches instead. Lids follow the deformed face.
+- Adaptive skeleton: short limbs move as one segment with a smaller swing, long limbs bend at elbows and knees.
+- The settings window is now opaque with a drawn background, fixing the area that stayed at the old size after resizing the window.
+
 ## 0.4.x - 2026-12-18 (8)
 
 - Finer mesh (about 1,500 points) and three solver iterations per frame for smoother, more shape-preserving bends.

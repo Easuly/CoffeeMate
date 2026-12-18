@@ -48,7 +48,7 @@ export const SETTINGS_HTML = `
 
     <!-- 부위 인식 -->
     <section class="tab" id="tab-rig">
-      <header><h1>부위 인식</h1><p>색칠된 영역이 함께 움직이는 부위예요. 점을 끌어서 관절을 고치고, 부위가 틀리면 🖌 칠하기나 👆 클릭 지정으로 바로잡아요.</p></header>
+      <header><h1>부위 인식</h1><p>칠한 색이 곧 부위예요. 오른쪽에서 부위를 고르고 그림 위에 칠하면, 관절은 칠한 모양에 맞춰 알아서 잡혀요.</p></header>
       <div class="rigWrap">
         <div class="editorCol">
           <div class="card editorCard">
@@ -57,18 +57,17 @@ export const SETTINGS_HTML = `
           </div>
           <div class="card toolCard">
             <div class="modeBar">
-              <span class="modeLabel" id="modeLabel">관절 점 옮기기</span>
+              <span class="modeLabel" id="modeLabel"></span>
               <div class="grow"></div>
               <div class="zoomBox" title="휠: 확대·축소 / 오른쪽 버튼·Space+드래그: 이동">
                 <button class="btn ghost small" id="zoomOut">−</button><b id="zoomVal">100%</b><button class="btn ghost small" id="zoomIn">+</button><button class="btn ghost small" id="zoomFit">맞춤</button>
               </div>
-              <button class="btn ghost small" id="modeJoints">관절 점 모드로</button>
             </div>
             <div class="row brushRow" id="brushRow">
               <label class="penSize">붓 크기 <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b></label>
               <div class="grow"></div>
               <button class="btn ghost small" id="paintUndo" title="Ctrl+Z">↶ 되돌리기</button>
-              <button class="btn ghost small" id="paintClear">칠한 것 모두 지우기</button>
+              <button class="btn ghost small" id="paintClear" title="지금 칠한 걸 버리고 자동 인식 결과로 다시 칠해요">자동으로 다시 칠하기</button>
             </div>
           </div>
         </div>
@@ -79,9 +78,7 @@ export const SETTINGS_HTML = `
             <p class="note" id="rigInfo"></p>
           </div>
           <div class="card">
-            <h3>부위</h3>
-            <label class="sw"><input type="checkbox" id="hasArms"><span></span>팔 있음</label>
-            <label class="sw"><input type="checkbox" id="hasLegs"><span></span>다리 있음</label>
+            <h3>칠할 부위</h3>
             <label class="sw"><input type="checkbox" id="stretchOn"><span></span>관절을 늘려서 움직이기 <small>끄면 부위를 잘라서 돌려요</small></label>
             <label class="sw"><input type="checkbox" id="showParts" checked><span></span>부위 색으로 보기</label>
             <div class="partList" id="partList"></div>

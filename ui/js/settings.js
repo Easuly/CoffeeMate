@@ -12,7 +12,7 @@ document.head.appendChild(Object.assign(document.createElement("style"), { textC
 for (const [v, label] of BUBBLE_FONTS) $("bubFamily").add(new Option(label, v));
 for (const [v, label] of BUBBLE_ANIMS) $("bubAnim").add(new Option(label, v));
 for (const opt of $("bubFamily").options) if (opt.value) opt.style.fontFamily = `"${opt.value}"`;
-if (!tauri) document.body.classList.add("no-acrylic");   // 브라우저 미리보기: 아크릴 대신 배경 그림
+document.body.classList.add("no-acrylic");   // 아크릴 대신 CSS 배경 (창 크기를 바꿔도 깨지지 않게)
 let cfg = loadConfig();
 let base = null, rig = null, overlay = null, puppet = null, galleryPups = [], previewPup = null;
 
@@ -265,11 +265,13 @@ function setCharacter(b, r) {
   if (base && rig && rig.face === undefined) {   // 예전 캐릭터: 눈 찾아서 저장
     rig.face = E.detectFace(base, E.segment(base, rig)); rig.blink = !!rig.face; saveRig(rig);
   }
+  if (base && rig && !rig.paint_full) { ensureFullPaint(); saveRig(rig); }
   const sc = $("srcCv").getContext("2d");
   sc.clearRect(0, 0, 320, 320);
   $("srcEmpty").style.display = base ? "none" : "";
   if (base) sc.drawImage(base, 0, 0, 320, 320);
   rebuildPuppets();
+  buildEyeLayer();
   drawEditor();
   showAssess();
   syncEyeUI();
@@ -289,9 +291,9 @@ function rebuildPuppets() {
     galleryPups.push({ p, c });
   }
   previewPup = puppet.clone(); previewPup.setPose($("previewPose").value, 0, true);
-  $("hasArms").checked = rig.has_arms !== false; $("hasLegs").checked = rig.has_legs !== false;
-  const src = { auto: "실루엣·색 분석", "local-ai": "로컬 AI + 실루엣 보정", ai: "온라인 AI", manual: "직접 수정" }[rig.source] || "자동";
-  $("rigInfo").textContent = `현재: ${src}`;
+  const src = { auto: "실루엣·색 분석", "local-ai": "로컬 AI + 실루엣 보정", ai: "온라인 AI", manual: "직접 수정", paint: "칠한 부위 기준" }[rig.source] || "자동";
+  const lv = { simple: "단순 골격 (머리·몸 위주, 팔다리는 살짝만)", chibi: "꼬마 골격 (팔다리 한 마디)", full: "전신 골격 (팔꿈치·무릎까지)" }[E.rigLevel(base, rig)];
+  $("rigInfo").textContent = `현재: ${src} · ${lv}`;
 }
 
 // ── 애니메이션 (보이는 것만 그림) ──
@@ -316,7 +318,8 @@ const ed = $("editor"), ES = 460, K = ES / E.CANVAS;
 const JCOL = j => j.endsWith("shoulder") || j.endsWith("elbow") || j.endsWith("hand") ? "#eb465a" : j.endsWith("hip") || j.endsWith("knee") || j.endsWith("foot") ? "#1eaa64" : j === "pelvis" ? "#3c82ff" : j.endsWith("eye") ? "#38d0ff" : "#ffb400";
 const limbOn = j => /shoulder|elbow|hand/.test(j) ? rig.has_arms !== false : /hip|knee|foot/.test(j) ? rig.has_legs !== false : true;
 let dragJ = null, hoverJ = null;
-let mode = "joints", curBrush = "head", brushSize = 20;
+const mode = "brush";   // 부위 편집은 칠하기로만 (클릭 지정·관절 점은 결과가 들쭉날쭉해서 없앰)
+let curBrush = "head", brushSize = 20;
 let paintArr = null, paintUndo = [], stroking = false, lastPt = null;
 const paintLayer = E.makeCanvas(E.CANVAS, E.CANVAS);
 // 확대/이동: 휠로 확대·축소, 오른쪽(또는 가운데) 버튼이나 Space+드래그로 이동
@@ -354,6 +357,7 @@ function drawEditor() {
   g.imageSmoothingEnabled = Z < 2.5;
   g.drawImage(base, 0, 0, ES, ES);
   if ($("showParts").checked && overlay) { g.globalAlpha = mode === "joints" ? 0.5 : 0.6; g.drawImage(overlay, 0, 0, ES, ES); g.globalAlpha = 1; }
+  if ($("showParts").checked && eyeLayer) { g.globalAlpha = 0.7; g.drawImage(eyeLayer, 0, 0, ES, ES); g.globalAlpha = 1; }
   if (stroking) { g.globalAlpha = 0.75; g.drawImage(paintLayer, 0, 0, ES, ES); g.globalAlpha = 1; }
   // 눈꺼풀 범위
   if (rig.face && rig.blink !== false) {
@@ -390,30 +394,22 @@ function showTip(j, pos) {
   tip.style.left = (x + 24) + "px"; tip.style.top = (y - 14) + "px";
 }
 
-// 모드 전환
-function setMode(m, brush) {
-  mode = m; if (brush) curBrush = brush;
-  ed.className = m === "joints" ? "" : m;
-  $("brushRow").hidden = m === "joints";
+// 붓 고르기
+function setMode(_m, brush) {
+  if (brush) curBrush = brush;
+  ed.className = "brush";
   const info = E.BRUSHES.find(b => b[0] === curBrush);
-  $("modeLabel").innerHTML = m === "joints" ? "관절 점 옮기기"
-    : `${m === "brush" ? "🖌 칠하기" : "👆 클릭 지정"}<i style="background:rgb(${info[2]})"></i>${info[1]}`;
-  for (const btn of document.querySelectorAll(".partRow button")) btn.classList.toggle("on", btn.dataset.mode === m && btn.dataset.brush === curBrush);
-  for (const row of document.querySelectorAll(".partRow")) row.classList.toggle("on", m !== "joints" && row.dataset.brush === curBrush);
+  $("modeLabel").innerHTML = `🖌 칠하는 부위<i style="background:rgb(${info[2]})"></i>${info[1]}`;
+  for (const row of document.querySelectorAll(".partRow")) row.classList.toggle("on", row.dataset.brush === curBrush);
   drawEditor();
 }
-$("modeJoints").onclick = () => setMode("joints");
 for (const [k, label, col] of E.BRUSHES) {
-  const row = document.createElement("div"); row.className = "partRow"; row.dataset.brush = k;
+  const row = document.createElement("button"); row.className = "partRow"; row.dataset.brush = k; row.type = "button";
   row.innerHTML = `<span class="sw2" style="background:rgb(${col})"></span><span class="nm">${label}</span>`;
-  for (const [m, t] of [["brush", "🖌 칠하기"], ["wand", "👆 클릭 지정"]]) {
-    const btn = document.createElement("button"); btn.textContent = t; btn.dataset.mode = m; btn.dataset.brush = k;
-    btn.title = m === "brush" ? `${label}(으)로 붓칠` : `그림을 클릭하면 이어진 영역 전체를 ${label}(으)로 지정`;
-    btn.onclick = () => setMode(mode === m && curBrush === k ? "joints" : m, k);
-    row.appendChild(btn);
-  }
+  row.onclick = () => setMode("brush", k);
   $("partList").appendChild(row);
 }
+setMode("brush", "head");
 $("brushSize").oninput = e => { brushSize = Number(e.target.value); $("brushSizeVal").textContent = brushSize + "px"; };
 
 function ensurePaint() {
@@ -474,8 +470,10 @@ function commitPaint() {
     if (k === "l_arm" || k === "r_arm") rig.has_arms = true;
     if (k === "l_leg" || k === "r_leg") rig.has_legs = true;
   }
-  fitNeckToPaint();
-  rig.source = "manual";
+  rig.paint_full = true;
+  E.rigFromPaint(base, rig, paintArr);   // 칠한 대로 관절을 다시 계산
+  if (paintArr.includes(E.BRUSH_CODE.eye)) { rig.face = E.faceFromPaint(base, paintArr); rig.blink = !!rig.face; }   // 칠한 눈이 있으면 그게 깜빡일 곳
+  else if (rig.face?.painted) { rig.face = null; rig.blink = false; }   // 눈 칠을 다 지웠으면 깜빡임 없음
   applyRig();
 }
 /** 머리를 칠했으면: 목 = 칠한 머리 아래쪽 경계의 가운데, 머리 점 = 칠한 머리의 가운데 */
@@ -554,14 +552,52 @@ $("findApp").onclick = () => {
   $("appNote").textContent = `귀 ${r.ears}개${r.tail ? ", 꼬리 1개" : ""}를 찾았어요. 틀리면 되돌리기나 '자동(지우개)'로 지워주세요.`;
 };
 $("paintUndo").onclick = () => { if (!paintUndo.length) return; paintArr = paintUndo.pop(); commitPaint(); };
-$("paintClear").onclick = () => { pushUndo(); paintArr.fill(0); commitPaint(); };
+$("paintClear").onclick = () => {   // 자동 인식 결과대로 처음부터 다시 칠하기
+  if (!rig) return;
+  ensurePaint(); pushUndo();
+  const keepUndo = paintUndo;
+  rig.paint = undefined; rig.paint_full = false;
+  const auto = E.autoDetect(base);
+  rig.joints = auto.joints; rig.has_arms = auto.has_arms; rig.has_legs = auto.has_legs;
+  if (rig.face) { E.refineByFace(base, rig, rig.face); E.refineArmsByRegions(base, rig, rig.face); }
+  ensureFullPaint(); paintUndo = keepUndo;
+  commitPaint();
+};
+/** 칠하기 배열이 캐릭터 전체를 덮게: 비어 있는 곳은 자동 인식 부위로 채움 */
+function ensureFullPaint() {
+  const prev = E.decodePaint(rig.paint);
+  const seg = E.segment(base, rig);
+  paintArr = E.paintFromLabels(base, seg, prev);
+  // 자동으로 찾은 눈도 '눈' 색으로 칠해 둠 → 보이고, 틀리면 바로 고칠 수 있게
+  if (rig.face && !paintArr.includes(E.BRUSH_CODE.eye)) {
+    const W = E.CANVAS, code = E.BRUSH_CODE.eye;
+    for (const [ex, ey, rx0, ry0] of [rig.face.l, rig.face.r]) {
+      const rx = rx0 * 1.15, ry = ry0 * 1.2;
+      for (let y = Math.max(0, Math.floor(ey - ry)); y <= Math.min(W - 1, Math.ceil(ey + ry)); y++)
+        for (let x = Math.max(0, Math.floor(ex - rx)); x <= Math.min(W - 1, Math.ceil(ex + rx)); x++)
+          if (((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2 <= 1 && paintArr[y * W + x]) paintArr[y * W + x] = code;
+    }
+    rig.face = E.faceFromPaint(base, paintArr) || rig.face;
+  }
+  rig.paint = E.encodePaint(paintArr);
+  rig.paint_full = true;
+}
 addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && mode !== "joints" && $("tab-rig").classList.contains("on") && $("maskModal").hidden) { e.preventDefault(); $("paintUndo").click(); }
 });
 
-function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); drawEditor(); showAssess(); syncEyeUI(); }
-$("hasArms").onchange = e => { if (rig) { rig.has_arms = e.target.checked; applyRig(); } };
-$("hasLegs").onchange = e => { if (rig) { rig.has_legs = e.target.checked; applyRig(); } };
+let eyeLayer = null;
+/** 칠한 눈 자리만 하늘색으로 (부위 색 위에 겹쳐 보여줌) */
+function buildEyeLayer() {
+  const pa = rig && E.decodePaint(rig.paint);
+  if (!pa || !pa.includes(E.BRUSH_CODE.eye)) { eyeLayer = null; return; }
+  const W = E.CANVAS; eyeLayer = E.makeCanvas(W, W);
+  const g = eyeLayer.getContext("2d"), id = g.createImageData(W, W), col = E.BRUSHES[E.BRUSH_CODE.eye][2];
+  for (let i = 0; i < W * W; i++) if (pa[i] === E.BRUSH_CODE.eye) { id.data[i * 4] = col[0]; id.data[i * 4 + 1] = col[1]; id.data[i * 4 + 2] = col[2]; id.data[i * 4 + 3] = 255; }
+  g.putImageData(id, 0, 0);
+}
+function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); buildEyeLayer(); drawEditor(); showAssess(); syncEyeUI(); }
+
 $("showParts").onchange = drawEditor;
 $("stretchOn").onchange = e => { if (rig) { rig.stretch = e.target.checked; applyRig(); } };
 // 눈 깜빡임
@@ -570,7 +606,7 @@ function syncEyeUI() {
   $("blinkOn").checked = has && rig.blink !== false; $("blinkOn").disabled = !has;
   $("stretchOn").checked = !rig || rig.stretch !== false;
   $("eyeScale").value = rig?.eye_scale || 1; $("eyeScaleVal").textContent = Math.round((rig?.eye_scale || 1) * 100) + "%";
-  $("eyeInfo").textContent = !rig ? "" : has ? "파란 점선이 눈꺼풀이 덮는 범위예요. 눈 점(하늘색)을 끌어서 위치를 맞추세요." : "눈을 찾지 못했어요. 깜빡임 없이 움직여요.";
+  $("eyeInfo").textContent = !rig ? "" : has ? (rig.face.painted ? "칠한 눈이 깜빡여요. 파란 점선이 눈꺼풀이 덮는 범위예요." : "자동으로 찾은 눈이에요. 틀리면 '눈' 붓으로 눈을 직접 칠하세요.") : "눈을 찾지 못했어요. '눈' 붓으로 눈을 칠하면 깜빡여요.";
 }
 $("blinkOn").onchange = e => { if (rig) { rig.blink = e.target.checked; applyRig(); } };
 $("eyeScale").oninput = e => { if (!rig) return; rig.eye_scale = Number(e.target.value); $("eyeScaleVal").textContent = Math.round(rig.eye_scale * 100) + "%"; drawEditor(); };
@@ -586,15 +622,16 @@ $("btnAuto").onclick = async () => {
     const heur = E.autoDetect(base);
     let res = { rig: heur, used: 0 };
     try { res = await enhanceWithLocalAI(base, heur); } finally { releaseLocalAI(); }
-    res.rig.cut_off = rig?.cut_off; res.rig.paint = rig?.paint; res.rig.face = rig?.face ?? E.detectFace(base, E.segment(base, res.rig)); res.rig.blink = rig?.blink ?? !!res.rig.face; res.rig.eye_scale = rig?.eye_scale;
-    rig = res.rig; paintArr = null; applyRig();
+    res.rig.cut_off = rig?.cut_off; res.rig.face = rig?.face ?? E.detectFace(base, E.segment(base, res.rig)); res.rig.blink = rig?.blink ?? !!res.rig.face; res.rig.eye_scale = rig?.eye_scale;
+    if (res.rig.face) { E.refineByFace(base, res.rig, res.rig.face); E.refineArmsByRegions(base, res.rig, res.rig.face); }
+    rig = res.rig; paintUndo = []; ensureFullPaint(); applyRig();   // 다시 찾은 결과로 새로 칠함
   } catch (e) { $("rigInfo").textContent = "실패: " + e.message; } finally { busy(false); }
 };
 $("btnOnline").onclick = async () => {
   if (!base) return;
   if (!cfg.api_key) { $("rigInfo").textContent = "'온라인 AI' 탭에 OpenRouter API 키를 먼저 넣어주세요."; return; }
   busy(true, "온라인 AI가 관절을 찾는 중…");
-  try { const cut = rig?.cut_off; rig = E.refineRig(base, await E.aiDetect(base, cfg.api_key, cfg.vision_model)); rig.cut_off = cut; applyRig(); }
+  try { const old = rig; rig = E.refineRig(base, await E.aiDetect(base, cfg.api_key, cfg.vision_model)); for (const k of ["cut_off", "face", "blink", "eye_scale"]) rig[k] = old?.[k]; paintUndo = []; ensureFullPaint(); applyRig(); }
   catch (e) { $("rigInfo").textContent = "온라인 AI 실패: " + e.message; } finally { busy(false); }
 };
 
