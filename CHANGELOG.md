@@ -5,7 +5,7 @@
 - Fixed the settings window showing the character page on Windows: both windows share one page and pick their screen by window label.
 - Fixed the version number stuck at 0.3.0 in release builds (CRLF line endings broke the version step), which could make the app update itself repeatedly. The build now fails if the version is not applied.
 - After an update the app waits before checking again.
-- Windows can no longer be maximized.
+- Windows can no longer be maximized. The settings window resizes between 860×600 and 1280×900.
 
 ## 0.4 - 2026-12-18
 

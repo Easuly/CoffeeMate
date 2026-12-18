@@ -80,6 +80,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         .title("CoffeeMate 설정")
         .inner_size(980.0, 720.0)
         .min_inner_size(860.0, 600.0)
+        .max_inner_size(1280.0, 900.0)
         .center()
         // 최대화 막기 (크기 조절은 가능)
         .maximizable(false)
