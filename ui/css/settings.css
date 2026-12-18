@@ -176,3 +176,4 @@ main::-webkit-scrollbar { display: none; }
 #editor.brush, #editor.wand { cursor: crosshair; }
 .zoomBox { display: flex; align-items: center; gap: 4px; }
 .zoomBox b { font-size: 12px; min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.findApp { margin-top: 10px; width: 100%; }

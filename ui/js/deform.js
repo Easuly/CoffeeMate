@@ -23,25 +23,27 @@ function segInfo(x, y, a, b) {
   return { t, d: Math.hypot(x - a[0] - vx * tc, y - a[1] - vy * tc) };
 }
 
-/** 대칭 양의 정부호 행렬(밀집) 촐레스키 분해: A = L·Lᵀ (아래 삼각 L을 제자리에) */
-function cholesky(A, n) {
-  for (let j = 0; j < n; j++) {
-    let s = A[j * n + j];
-    for (let k = 0; k < j; k++) s -= A[j * n + k] * A[j * n + k];
-    if (s <= 1e-12) return false;
-    const d = Math.sqrt(s); A[j * n + j] = d;
-    for (let i = j + 1; i < n; i++) {
-      let v = A[i * n + j];
-      const ri = i * n, rj = j * n;
-      for (let k = 0; k < j; k++) v -= A[ri + k] * A[rj + k];
-      A[i * n + j] = v / d;
+/**
+ * 띠(외곽선, skyline) 촐레스키: 꼭짓점을 위→아래, 왼→오 순으로 놓으면 행마다 0이 아닌 칸이
+ * 가까운 앞쪽에만 몰려서, 밀집 행렬보다 메모리·계산이 수십 배 적음.
+ * rows[i]: first[i]..i 칸만 저장
+ */
+function skylineCholesky(n, first, rows) {
+  for (let i = 0; i < n; i++) {
+    const fi = first[i], Ri = rows[i];
+    for (let j = fi; j <= i; j++) {
+      const fj = first[j], Rj = rows[j], k0 = Math.max(fi, fj);
+      let s = Ri[j - fi];
+      for (let k = k0; k < j; k++) s -= Ri[k - fi] * Rj[k - fj];
+      if (j < i) Ri[j - fi] = s / Rj[j - fj];
+      else { if (s <= 1e-12) return false; Ri[i - fi] = Math.sqrt(s); }
     }
   }
   return true;
 }
-function cholSolve(Lm, n, b, x) {
-  for (let i = 0; i < n; i++) { let s = b[i]; const r = i * n; for (let k = 0; k < i; k++) s -= Lm[r + k] * x[k]; x[i] = s / Lm[r + i]; }
-  for (let i = n - 1; i >= 0; i--) { let s = x[i]; for (let k = i + 1; k < n; k++) s -= Lm[k * n + i] * x[k]; x[i] = s / Lm[i * n + i]; }
+function skylineSolve(n, first, rows, b, x) {
+  for (let i = 0; i < n; i++) { const fi = first[i], Ri = rows[i]; let s = b[i]; for (let k = fi; k < i; k++) s -= Ri[k - fi] * x[k]; x[i] = s / Ri[i - fi]; }
+  for (let i = n - 1; i >= 0; i--) { const fi = first[i], Ri = rows[i]; const xi = (x[i] /= Ri[i - fi]); for (let k = fi; k < i; k++) x[k] -= Ri[k - fi] * xi; }
 }
 
 /**
@@ -53,7 +55,7 @@ export function buildMesh(seg, parts, J, headR) {
   let area = 0;
   for (const p of names) { const m = masks[p]; for (let i = 0; i < W * W; i += 4) area += m[i]; }
   area *= 4;
-  const step = Math.max(6, Math.ceil(Math.sqrt(area / 520)));
+  const step = Math.max(6, Math.ceil(Math.sqrt(area / 900)));
   const G = Math.ceil(W / step) + 1;
 
   // 1) 부위마다 그림이 걸친 칸 → 삼각형, 꼭짓점 키 = (격자점, 부위)
@@ -150,12 +152,19 @@ export function buildMesh(seg, parts, J, headR) {
     if (!has) for (const v of comp) handle[v] = owner[v];
   }
 
-  // 5) 전역 단계 행렬: 라플라시안 + 손잡이 가중치, 미리 분해
+  // 5) 전역 단계 행렬: 라플라시안 + 손잡이 가중치. 위→아래 순서로 번호를 다시 매겨 띠 모양으로 분해
   const WC = 8;
-  const A = new Float64Array(n * n);
-  for (let v = 0; v < n; v++) { A[v * n + v] = adj[v].length + (handle[v] >= 0 ? WC : 0); for (const u of adj[v]) A[v * n + u] -= 1; }
-  if (!cholesky(A, n)) return null;
-  return { n, P, owner, handle, adj, triIdx, names, L: A, WC, step };
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => P[a * 2 + 1] - P[b * 2 + 1] || P[a * 2] - P[b * 2]);
+  const pos = new Int32Array(n); order.forEach((v, i) => { pos[v] = i; });
+  const first = new Int32Array(n), rows = new Array(n);
+  for (let i = 0; i < n; i++) { const v = order[i]; let f = i; for (const u of adj[v]) if (pos[u] < f) f = pos[u]; first[i] = f; rows[i] = new Float64Array(i - f + 1); }
+  for (let i = 0; i < n; i++) {
+    const v = order[i];
+    rows[i][i - first[i]] = adj[v].length + (handle[v] >= 0 ? WC : 0);
+    for (const u of adj[v]) { const j = pos[u]; if (j < i) rows[i][j - first[i]] -= 1; }
+  }
+  if (!skylineCholesky(n, first, rows)) return null;
+  return { n, P, owner, handle, adj, triIdx, names, first, rows, order, pos, WC, step };
 }
 
 /** 그물 하나의 현재 상태 (미리보기 여러 개는 그물을 공유하고 이것만 따로) */
@@ -167,11 +176,12 @@ export class Deformer {
     this.rot = new Float64Array(mesh.n * 2);
     this.bx = new Float64Array(mesh.n); this.by = new Float64Array(mesh.n);
     this.x = new Float64Array(mesh.n); this.y = new Float64Array(mesh.n);
+    this.px = new Float64Array(mesh.n); this.py = new Float64Array(mesh.n);
     this.warm = false;
   }
   /** M: 부위 이름 → 2x3 행렬 (기본 좌표 → 기본 좌표). iters: 반복 횟수 */
   solve(M, iters = 2) {
-    const { n, P, owner, handle, adj, names, L, WC } = this.m, Q = this.Q, T = this.T;
+    const { n, P, owner, handle, adj, names, WC } = this.m, Q = this.Q, T = this.T;
     // 손잡이 목표 위치(+처음엔 각 점을 자기 부위 행렬로 옮겨서 출발점으로)
     for (let v = 0; v < n; v++) {
       const pi = handle[v] >= 0 ? handle[v] : owner[v], m = M[names[pi]];
@@ -204,8 +214,10 @@ export class Deformer {
         if (handle[v] >= 0) { sx += WC * T[v * 2]; sy += WC * T[v * 2 + 1]; }
         bx[v] = sx; by[v] = sy;
       }
-      cholSolve(L, n, bx, this.x); cholSolve(L, n, by, this.y);
-      for (let v = 0; v < n; v++) { Q[v * 2] = this.x[v]; Q[v * 2 + 1] = this.y[v]; }
+      const { first, rows, order } = this.m, px = this.px, py = this.py;
+      for (let i = 0; i < n; i++) { px[i] = bx[order[i]]; py[i] = by[order[i]]; }
+      skylineSolve(n, first, rows, px, this.x); skylineSolve(n, first, rows, py, this.y);
+      for (let i = 0; i < n; i++) { const v = order[i]; Q[v * 2] = this.x[i]; Q[v * 2 + 1] = this.y[i]; }
     }
     return Q;
   }

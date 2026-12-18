@@ -815,6 +815,149 @@ function buildParts(base, seg) {
 }
 
 
+
+// ───────────────────────── 색 영역 분석 (만화 그림: 테두리 선으로 나뉜 면) ─────────────────────────
+/** 테두리(어두운 선)로 나뉜 같은 색 면들. own: 선 픽셀까지 가장 가까운 면에 붙인 번호 */
+export function flatRegions(base, tol = 38) {
+  const W = CANVAS, N = W * W, { data } = ctx2d(base).getImageData(0, 0, W, W);
+  const lum = i => 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  const rid = new Int32Array(N).fill(-1), q = new Int32Array(N), regs = [];
+  // 선 밝기 기준: 그림 전체 밝기의 중간값에 맞춤 (갈색 선도 선으로)
+  const ls = []; for (let i = 0; i < N; i += 5) if (data[i * 4 + 3] > 200) ls.push(lum(i));
+  const lineL = Math.min(115, Math.max(60, median(ls) * 0.55));
+  const solid = i => data[i * 4 + 3] > 8 && lum(i) >= lineL;
+  for (let s = 0; s < N; s++) {
+    if (rid[s] >= 0 || !solid(s)) continue;
+    const id = regs.length, r = data[s * 4], g = data[s * 4 + 1], b = data[s * 4 + 2];
+    let h = 0, t = 0, n = 0, sx = 0, sy = 0, x0 = W, y0 = W, x1 = 0, y1 = 0;
+    rid[s] = id; q[t++] = s;
+    while (h < t) {
+      const i = q[h++], x = i % W, y = (i / W) | 0;
+      n++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < 0 || j >= N || rid[j] >= 0 || !solid(j)) continue;
+        if (Math.max(Math.abs(data[j * 4] - r), Math.abs(data[j * 4 + 1] - g), Math.abs(data[j * 4 + 2] - b)) > tol) continue;
+        rid[j] = id; q[t++] = j;
+      }
+    }
+    regs.push({ id, n, cx: sx / n, cy: sy / n, x0, y0, x1, y1 });
+  }
+  // 넓게 퍼졌는데 속이 빈 면(테두리 선 자체)은 선으로 취급
+  for (const r of regs) {
+    const box = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+    if (box > 2500 && r.n / box < 0.12) { r.n = 0; r.line = true; }
+  }
+  for (let i = 0; i < N; i++) if (rid[i] >= 0 && regs[rid[i]].line) rid[i] = -1;
+  // 선·작은 면 픽셀은 가까운 큰 면에 붙임 (다중 출발 BFS, 10px까지)
+  const own = new Int32Array(N).fill(-1), dist = new Uint8Array(N);
+  let h = 0, t = 0;
+  for (let i = 0; i < N; i++) if (rid[i] >= 0 && regs[rid[i]].n >= 30) { own[i] = rid[i]; q[t++] = i; }
+  while (h < t) {
+    const i = q[h++], x = i % W;
+    if (dist[i] >= 10) continue;
+    for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W])
+      if (j >= 0 && j < N && own[j] < 0 && data[j * 4 + 3] > 8) { own[j] = own[i]; dist[j] = dist[i] + 1; q[t++] = j; }
+  }
+  return { rid, own, regs, data };
+}
+function regionNear(R, x, y, rad = 8) {
+  const W = CANVAS;
+  for (let r = 0; r <= rad; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const xx = Math.round(x + dx), yy = Math.round(y + dy);
+    if (xx < 0 || yy < 0 || xx >= W || yy >= W) continue;
+    const v = R.rid[yy * W + xx];
+    if (v >= 0 && R.regs[v].n >= 30) return v;
+  }
+  return -1;
+}
+/** 면끼리 맞닿음(선을 사이에 둬도): own 기준 이웃 */
+function regionAdjacency(R) {
+  const W = CANVAS, adj = new Map();
+  const add = (a, b) => { if (a === b || a < 0 || b < 0) return; (adj.get(a) || adj.set(a, new Set()).get(a)).add(b); (adj.get(b) || adj.set(b, new Set()).get(b)).add(a); };
+  for (let y = 0; y < W - 1; y++) for (let x = 0; x < W - 1; x++) { const i = y * W + x; add(R.own[i], R.own[i + 1]); add(R.own[i], R.own[i + W]); }
+  return adj;
+}
+
+/**
+ * 눈을 기준으로 머리·목 바로잡기: 큰 머리 캐릭터에서 목이 얼굴 한가운데 잡히는 문제.
+ * 눈이 있는 얼굴 면의 아래 끝을 목으로. 사람처럼 이미 턱 아래에 있으면 그대로.
+ */
+export function refineByFace(base, rig, face, R = flatRegions(base)) {
+  if (!face) return false;
+  const J = rig.joints, W = CANVAS;
+  const mx = (face.l[0] + face.r[0]) / 2, my = (face.l[1] + face.r[1]) / 2, er = Math.max(face.l[3], face.r[3]);
+  const F = regionNear(R, mx, my + er * 1.5, 12);
+  if (F < 0) return false;
+  const reg = R.regs[F], Fh = reg.y1 - reg.y0;
+  if (reg.n < 0.03 * W * W * 0.25) return false;
+  // 눈 가운데 기둥(±4px)에서 얼굴 면(+그 안의 구멍)의 가장 아래
+  let bottom = -1;
+  for (let y = Math.round(my); y < W; y++) {
+    let hit = false;
+    for (let dx = -4; dx <= 4 && !hit; dx++) { const i = y * W + Math.round(mx + dx); if (R.own[i] === F) hit = true; }
+    if (hit) bottom = y;
+    else if (bottom >= 0 && y - bottom > 14) break;
+  }
+  if (bottom < 0) return false;
+  const neckWrong = J.neck[1] < my + er * 2.5 || J.neck[1] < bottom - 0.18 * Fh;
+  if (!neckWrong) return false;
+  const oldNeck = J.neck;
+  J.neck = [Math.round(mx * 10) / 10, bottom];
+  J.head = [Math.round(mx * 10) / 10, Math.round(((reg.y0 + bottom) / 2) * 10) / 10];
+  const bb = alphaBBox(base), foot = bb ? bb[3] : W;
+  const H = foot - J.neck[1];
+  for (const s of ["l_shoulder", "r_shoulder"]) if (J[s][1] < J.neck[1] + 0.05 * H) J[s] = [J[s][0], J.neck[1] + 0.05 * H];
+  if (J.pelvis[1] < J.neck[1] + 0.3 * H) J.pelvis = [J.pelvis[0], J.neck[1] + 0.55 * H];
+  for (const s of ["l_hip", "r_hip"]) if (J[s][1] < J.pelvis[1]) J[s] = [J[s][0], J.pelvis[1]];
+  rig.face_fixed = [oldNeck, J.neck];
+  return true;
+}
+
+/**
+ * 귀·꼬리 찾기: 얼굴 면 위쪽에 붙은 작은 면 = 귀, 몸 옆으로 튀어나온 큰 면 = 꼬리.
+ * 반환: 부위 칠하기 배열(기존 칠한 곳은 건드리지 않음)과 찾은 개수
+ */
+export function findAppendages(base, rig, face, prevPaint = null, R = flatRegions(base)) {
+  const J = rig.joints, W = CANVAS, adj = regionAdjacency(R);
+  const bb = alphaBBox(base); if (!bb) return null;
+  const bw = bb[2] - bb[0], axis = (J.neck[0] + J.pelvis[0]) / 2;
+  const F = face ? regionNear(R, (face.l[0] + face.r[0]) / 2, (face.l[1] + face.r[1]) / 2 + Math.max(face.l[3], face.r[3]) * 1.5, 12) : regionNear(R, J.head[0], J.head[1], 14);
+  const B = regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 14);
+  if (F < 0) return null;
+  const f = R.regs[F], fH = f.y1 - f.y0, fW = f.x1 - f.x0;
+  const total = R.regs.reduce((a, r) => a + r.n, 0);
+  // 팔다리 관절이 들어 있는 면은 귀·꼬리가 아님
+  const limbPts = [];
+  if (rig.has_arms !== false) limbPts.push(J.l_elbow, J.l_hand, J.r_elbow, J.r_hand);
+  if (rig.has_legs !== false) limbPts.push(J.l_knee, J.l_foot, J.r_knee, J.r_foot);
+  const limbRegs = new Set(limbPts.map(p => regionNear(R, p[0], p[1], 4)).filter(v => v >= 0));
+  const near = new Set([...(adj.get(F) || []), ...(B >= 0 ? adj.get(B) || [] : [])]);
+  const ears = [], tails = [];
+  for (const id of near) {
+    if (id === F || id === B || limbRegs.has(id)) continue;
+    const r = R.regs[id];
+    if (r.n < 30) continue;
+    // 얼굴 안에 갇힌 면(볼·눈·입)은 제외
+    if (r.x0 > f.x0 && r.x1 < f.x1 && r.y0 > f.y0 && r.y1 < f.y1 && (adj.get(id)?.size || 0) <= 1) continue;
+    // 귀: 얼굴보다 위로 솟고, 폭이 좁고(머리띠·앞머리 제외), 너무 크지 않은 면
+    const isEar = r.cy < f.y0 + 0.3 * fH && r.y0 < f.y0 - 0.02 * fH && (r.x1 - r.x0) < 0.55 * fW && r.n < 0.25 * f.n && r.n > 0.002 * f.n;
+    if (isEar) { ears.push(r); continue; }
+    const side = r.cx > axis ? 1 : -1;
+    const sticksOut = side > 0 ? r.x1 > Math.max(f.x1, B >= 0 ? R.regs[B].x1 : 0) + 0.04 * bw : r.x0 < Math.min(f.x0, B >= 0 ? R.regs[B].x0 : W) - 0.04 * bw;
+    const lateral = Math.abs(r.cx - axis) > 0.22 * bw;
+    if (sticksOut && lateral && r.cy > f.y0 + 0.35 * fH && r.n > 0.005 * total) tails.push(r);
+  }
+  ears.sort((a, b) => b.n - a.n); tails.sort((a, b) => b.n - a.n);
+  const pick = { ear: ears.slice(0, 2), tail: tails.slice(0, 1) };
+  if (!pick.ear.length && !pick.tail.length) return { paint: null, ears: 0, tail: 0 };
+  const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);
+  const code = new Map();
+  for (const r of pick.ear) code.set(r.id, BRUSH_CODE.ear);
+  for (const r of pick.tail) code.set(r.id, BRUSH_CODE.tail);
+  for (let i = 0; i < W * W; i++) { const c = code.get(R.own[i]); if (c !== undefined && !paint[i]) paint[i] = c; }
+  return { paint, ears: pick.ear.length, tail: pick.tail.length };
+}
+
 // ───────────────────────── 눈 찾기 (깜빡임용) ─────────────────────────
 /** 머리 안쪽(테두리 제외)에서 비슷한 크기·높이의 어두운 점 두 개를 눈으로 */
 export function detectFace(base, seg) {
@@ -1004,7 +1147,8 @@ export class Puppet {
   }
 
   initReact() {
-    this.react = { earL: { a: 0, v: 0 }, earR: { a: 0, v: 0 }, tail: { a: 0, v: 0 }, head: { a: 0, v: 0 }, squint: { a: 0, v: 0 } };
+    this.react = { earL: { a: 0, v: 0 }, earR: { a: 0, v: 0 }, tail: { a: 0, v: 0 }, head: { a: 0, v: 0 }, squint: { a: 0, v: 0 }, squash: { a: 0, v: 0 } };
+    this.prevD = null;
     this.effects = [];
     this.wagUntil = 0; this.nextTwitch = 0; this.blinkAt = 0; this.blinkDouble = false;
     this.lastNow = 0; this.warpCache = {};
@@ -1144,12 +1288,25 @@ export class Puppet {
     const { d, breath, extra } = this.micro(base, t, motion);
     this.step(now, motion);
     const R = this.react;
+    // 따라 움직임: 머리·몸이 빨리 돌면 귀·꼬리가 한 박자 늦게 휘청, 뛰어오르면 늘어나고 내려앉으면 납작
+    const dt = this.dt || 1 / 30;
+    if (this.prevD && motion !== null) {
+      const wH = (d.head - this.prevD.head) / dt, wT = (d.torso - this.prevD.torso) / dt, vL = (d.lift - this.prevD.lift) / dt;
+      const cl = (v, m) => Math.max(-m, Math.min(m, v));
+      R.earL.v -= cl(wH, 400) * 0.6; R.earR.v += cl(wH, 400) * 0.6;
+      R.tail.v -= cl(wT + wH * 0.3, 400) * 0.8;
+      R.squash.v += cl(vL, 3) * 1.4;
+    }
+    this.prevD = { head: d.head, torso: d.torso, lift: d.lift };
     d.l_ear += R.earL.a; d.r_ear -= R.earR.a; d.head += R.head.a;
     d.tail += R.tail.a + (now < this.wagUntil ? 26 * Math.sin(t * 15) * Math.min(1, (this.wagUntil - now) / 400) : 0);
     const M = this.transforms(d, breath);
     const k = size / VIEW, groundY = VIEW - 14;
     const lift = d.lift * this.Hc;
-    const V = [k * dpr, 0, 0, k * dpr, k * dpr * (VIEW / 2 - L.cx), k * dpr * (groundY - L.bottom - lift)];
+    let V = [k * dpr, 0, 0, k * dpr, k * dpr * (VIEW / 2 - L.cx), k * dpr * (groundY - L.bottom - lift)];
+    // 늘이기·누르기 (발 쪽을 기준으로, 부피는 유지)
+    const sq = Math.max(-0.12, Math.min(0.14, R.squash.a));
+    if (Math.abs(sq) > 0.002) { const sy = 1 + sq, sx = 1 / Math.sqrt(sy), ax = L.cx, ay = L.bottom; V = mul(V, [sx, 0, 0, sy, ax - sx * ax, ay - sy * ay]); }
     const toView = p => [k * (p[0] + VIEW / 2 - L.cx), k * (p[1] + groundY - L.bottom - lift)];
     const Jw = {};
     for (const j of JOINTS) Jw[j] = toView(apply(M[OWNER[j]], this.rig.joints[j]));
@@ -1256,10 +1413,11 @@ export class Puppet {
   // ── 반응 물리 (스프링) ──
   step(now, motion) {
     const dt = Math.min(0.05, Math.max(0.001, (now - (this.lastNow || now)) / 1000));
+    this.dt = dt;
     this.lastNow = now;
     const R = this.react;
     spring(R.earL, 0, 140, 8, dt); spring(R.earR, 0, 140, 8, dt);
-    spring(R.tail, 0, 60, 4, dt); spring(R.head, 0, 170, 11, dt); spring(R.squint, 0, 40, 9, dt);
+    spring(R.tail, 0, 60, 4, dt); spring(R.head, 0, 170, 11, dt); spring(R.squint, 0, 40, 9, dt); spring(R.squash, 0, 160, 9, dt);
     if (motion && now > this.nextTwitch) {   // 가끔 귀를 쫑긋
       if (this.nextTwitch) (Math.random() < 0.5 ? R.earL : R.earR).v += 160 + Math.random() * 120;
       this.nextTwitch = now + 4000 + Math.random() * 6000;
@@ -1273,7 +1431,7 @@ export class Puppet {
   /** 움직이는 중이면 계속 그려야 함 */
   busy() {
     const R = this.react;
-    return this.effects.length > 0 || [R.earL, R.earR, R.tail, R.head, R.squint].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
+    return this.effects.length > 0 || [R.earL, R.earR, R.tail, R.head, R.squint, R.squash].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
   }
 
   // ── 눈 깜빡임 ──

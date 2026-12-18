@@ -126,6 +126,8 @@ async function analyzeCleaned(cleaned, show = true) {
   result.rig.cut_off = cutOff;
   result.rig.face = E.detectFace(b, E.segment(b, result.rig));
   result.rig.blink = !!result.rig.face;
+  // 눈을 찾았으면 그걸 기준으로 목·머리 위치를 바로잡음 (머리 큰 캐릭터)
+  if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
   return { base: b, rig: result.rig, used: result.used, cleaned };
 }
 
@@ -541,6 +543,14 @@ ed.addEventListener("pointerup", () => {
   if (!dragJ) return; dragJ = null; rig.source = "manual"; applyRig();
 });
 ed.addEventListener("pointerleave", () => { hoverJ = null; cursorW = null; showTip(null); if (mode !== "joints") drawEditor(); });
+$("findApp").onclick = () => {
+  if (!rig || !base) return;
+  ensurePaint(); pushUndo();
+  const r = E.findAppendages(base, rig, rig.face, paintArr);
+  if (!r || !r.paint) { paintUndo.pop(); $("appNote").textContent = "귀나 꼬리로 보이는 곳을 못 찾았어요. 🖌·👆로 직접 지정해 주세요."; return; }
+  paintArr = r.paint; commitPaint();
+  $("appNote").textContent = `귀 ${r.ears}개${r.tail ? ", 꼬리 1개" : ""}를 찾았어요. 틀리면 되돌리기나 '자동(지우개)'로 지워주세요.`;
+};
 $("paintUndo").onclick = () => { if (!paintUndo.length) return; paintArr = paintUndo.pop(); commitPaint(); };
 $("paintClear").onclick = () => { pushUndo(); paintArr.fill(0); commitPaint(); };
 addEventListener("keydown", e => {

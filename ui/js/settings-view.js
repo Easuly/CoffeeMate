@@ -85,6 +85,8 @@ export const SETTINGS_HTML = `
             <label class="sw"><input type="checkbox" id="stretchOn"><span></span>관절을 늘려서 움직이기 <small>끄면 부위를 잘라서 돌려요</small></label>
             <label class="sw"><input type="checkbox" id="showParts" checked><span></span>부위 색으로 보기</label>
             <div class="partList" id="partList"></div>
+            <button class="btn ghost small findApp" id="findApp">🔎 귀·꼬리 자동 찾기</button>
+            <p class="note" id="appNote"></p>
           </div>
           <div class="card">
             <h3>눈</h3>
