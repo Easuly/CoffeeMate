@@ -1,6 +1,6 @@
 // 화면에 떠 있는 캐릭터 창
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
-import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke } from "./store.js";
+import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke, listLibrary, loadFromLibrary } from "./store.js";
 import { workStatus as baseStatus, COMMENTS, pickPose, pick, todayEnd, fmtOffset } from "./status.js";
 import { applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 document.head.appendChild(Object.assign(document.createElement("style"), { textContent: BUBBLE_ANIM_CSS }));
@@ -268,13 +268,25 @@ function openSettings() {
   if (tauri) invoke("open_settings");
   else window.open("settings.html", "settings", "width=900,height=700");
 }
+function setSize(v) { cfg = updateConfig(c => { c.size = Math.max(80, Math.min(400, Math.round(v))); }); applyConfig(); }
+// Ctrl + 휠: 캐릭터 위에서 크기 바로 조절
+window.addEventListener("wheel", e => {
+  if (!e.ctrlKey || !(zone === "char" || zone === "tag")) return;
+  e.preventDefault();
+  setSize((cfg.size || 150) + (e.deltaY < 0 ? 10 : -10));
+  showBubble(`크기 ${cfg.size}`, 1.2);
+}, { passive: false });
 function toggle(key) { cfg = updateConfig(c => { c[key] = !c[key]; }); applyConfig(); }
 
 async function showMenu(e) {
+  const lib = await listLibrary().catch(() => []);
   const entries = [
     { text: "설정…", action: openSettings },
+    ...(lib.length > 1 ? [{ sub: "캐릭터 바꾸기", items: lib.map(it => ({ text: it.name, action: async () => { try { await loadFromLibrary(it.id); await loadPuppet(); showBubble(`${it.name}(으)로 바꿨어요!`, 4); } catch {} } })) }] : []),
     ...(puppet ? [{ sub: "포즈 바꾸기", items: POSE_KEYS.map(k => ({ text: POSE_LABEL[k], checked: puppet.pose === k, action: () => setPose(k) })) }] : []),
     { sep: true },
+    { text: "퇴근 시간 표시", checked: cfg.show_tag !== false, action: () => { cfg = updateConfig(c => { c.show_tag = c.show_tag === false; }); applyConfig(); } },
+    { sub: "캐릭터 크기", items: [["작게", 110], ["보통", 150], ["크게", 200], ["아주 크게", 260], ["최대", 360]].map(([t, v]) => ({ text: `${t} (${v})`, checked: cfg.size === v, action: () => setSize(v) })) },
     { text: "움직임", checked: cfg.motion, action: () => toggle("motion") },
     { text: "말풍선 항상 표시", checked: cfg.bubble_always, action: () => toggle("bubble_always") },
     { text: "위치 잠금", checked: cfg.locked, action: () => toggle("locked") },

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (13)
+
+- Character library: save the current character with a name, switch between saved characters with one click (also from the right-click menu), rename, overwrite, delete, and export or import a character as a .coffeemate file to move it to another PC.
+- Character size: Ctrl + mouse wheel over the character, a size submenu in the right-click menu, and a wider slider range (80 to 400).
+- Leave-time tag: can be turned off from the right-click menu and from the Work hours tab as well as the Display tab.
+- No more clipping: every pose is scaled and re-centered so the whole character, its idle motion, jumps and the sleeping Z's stay inside the window (wide characters with big tails and lying poses included).
+
 ## 0.4.x - 2026-12-18 (12)
 
 - Fixed characters with a body being treated as face-only (for example a fluffy animal whose fur is one color from head to feet), which added a second body. A drawing now counts as face-only only when the eyes sit around the middle of the silhouette and the bottom does not split into two feet. "Add a body" is offered only for face-only drawings.

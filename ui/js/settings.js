@@ -1,7 +1,7 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile } from "./store.js";
 import { openMaskEditor } from "./maskeditor.js";
 import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 import { workStatus, todayEnd, fmtOffset, COMMENTS } from "./status.js";
@@ -301,6 +301,70 @@ $("btnClear").onclick = async () => {
   clearArmed = 0; $("btnClear").textContent = "캐릭터 지우기";
   await clearCharacter(); setCharacter(null, null); $("charStatus").textContent = "지웠어요.";
 };
+
+// ── 캐릭터 보관함 ──
+let libCurrent = null;   // 지금 쓰는 캐릭터가 보관함의 어느 칸인지
+async function renderLibrary() {
+  const box = $("library"), lib = await listLibrary();
+  box.innerHTML = "";
+  if (!lib.length) { box.innerHTML = '<div class="libEmpty">아직 저장한 캐릭터가 없어요. 지금 캐릭터를 저장해 두면 언제든 다시 꺼내 쓸 수 있어요.</div>'; return; }
+  for (const it of lib) {
+    const el = document.createElement("div"); el.className = "libItem" + (it.id === libCurrent ? " on" : "");
+    el.innerHTML = `<img alt=""><div class="nm"></div><div class="acts"><button data-a="rename" title="이름 바꾸기">✏</button><button data-a="update" title="지금 캐릭터로 덮어쓰기">⟳</button><button data-a="export" title="파일로 내보내기">⬇</button><button data-a="del" class="warn" title="삭제 (두 번 누르기)">🗑</button></div>`;
+    el.querySelector("img").src = it.thumb; el.querySelector(".nm").textContent = it.name;
+    el.title = `${it.name} · ${new Date(it.saved).toLocaleString("ko-KR")}`;
+    el.onclick = async e => {
+      const a = e.target.closest("button")?.dataset.a;
+      try {
+        if (!a) {   // 바꿔 끼우기
+          busy(true, "캐릭터 불러오는 중…");
+          await loadFromLibrary(it.id); libCurrent = it.id;
+          const ch = await loadCharacter(); if (ch) setCharacter(ch.base, ch.rig);
+          $("libNote").textContent = `'${it.name}'(으)로 바꿨어요.`;
+        } else if (a === "rename") {
+          const nm = el.querySelector(".nm"); nm.contentEditable = "true"; nm.focus();
+          document.getSelection().selectAllChildren(nm);
+          const done = async () => { nm.contentEditable = "false"; const v = nm.textContent.trim().slice(0, 30) || it.name; await renameInLibrary(it.id, v); renderLibrary(); };
+          nm.onblur = done; nm.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); nm.blur(); } if (ev.key === "Escape") { nm.textContent = it.name; nm.blur(); } };
+          return;
+        } else if (a === "update") {
+          await saveToLibrary(it.name, it.id); libCurrent = it.id; $("libNote").textContent = `'${it.name}'을(를) 지금 캐릭터로 덮어썼어요.`;
+        } else if (a === "export") {
+          downloadBlob(await exportCharacter(it.id, it.name), `${it.name}.coffeemate`); $("libNote").textContent = `'${it.name}.coffeemate' 파일로 내보냈어요 (다운로드 폴더).`;
+        } else if (a === "del") {
+          const btn = e.target.closest("button");
+          if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = "삭제?"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "🗑"; }, 3000); return; }
+          await deleteFromLibrary(it.id); if (libCurrent === it.id) libCurrent = null; $("libNote").textContent = `'${it.name}'을(를) 지웠어요.`;
+        }
+      } catch (err) { $("libNote").textContent = "실패: " + err.message; }
+      finally { busy(false); }
+      renderLibrary();
+    };
+    box.appendChild(el);
+  }
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name.replace(/[\\/:*?"<>|]/g, "_");
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$("libSave").onclick = async () => {
+  try {
+    const it = await saveToLibrary($("libName").value.trim());
+    libCurrent = it.id; $("libName").value = "";
+    $("libNote").textContent = `'${it.name}'(으)로 저장했어요.`; renderLibrary();
+  } catch (e) { $("libNote").textContent = e.message; }
+};
+$("libImport").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  busy(true, "캐릭터 파일 불러오는 중…");
+  try {
+    const it = await importCharacterFile(f); libCurrent = it.id;
+    const ch = await loadCharacter(); if (ch) setCharacter(ch.base, ch.rig);
+    $("libNote").textContent = `'${it.name}'을(를) 불러왔어요.`; renderLibrary();
+  } catch (err) { $("libNote").textContent = "불러오기 실패: " + err.message; }
+  finally { busy(false); }
+};
+renderLibrary();
 
 // ── 캐릭터 표시 (원본·갤러리·편집기) ──
 function setCharacter(b, r) {

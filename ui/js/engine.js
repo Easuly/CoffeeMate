@@ -1639,8 +1639,15 @@ export class Puppet {
     }
     const s = POSE_SPEC[key] || {};
     const cushion = s.prop === "cushion" ? 0.09 * this.Hc : 0;
-    const cx = s.root ? (x0 + x1) / 2 : apply(M.torso, this.rig.joints.pelvis)[0];
-    return { cx, bottom: y1 + cushion * 0.55 };
+    let cx = s.root ? (x0 + x1) / 2 : apply(M.torso, this.rig.joints.pelvis)[0];
+    // 꼬리 큰 캐릭터·누운 자세처럼 넓으면 화면에 다 들어오게 줄이고, 한쪽으로 삐져나가면 가운데로 당김
+    // 여유: 잔동작·출렁임·늘이기·점프 높이까지 생각해서 넉넉히 (가장자리에서 잘리지 않게)
+    const jump = Math.abs(s.lift || 0) * this.Hc + 0.06 * this.Hc;
+    const fit = Math.min(1, (VIEW * 0.84) / Math.max(1, x1 - x0), ((VIEW - 40) * 0.86) / Math.max(1, y1 - y0 + cushion + jump));
+    const half = (VIEW / 2 / fit) * 0.9;
+    if (x1 - cx > half) cx = x1 - half;
+    if (cx - x0 > half) cx = x0 + half;
+    return { cx, bottom: y1 + cushion * 0.55, fit };
   }
 
   setPose(key, now = performance.now(), instant = false) {
@@ -1661,7 +1668,8 @@ export class Puppet {
   }
   curLayout(now) {
     const k = ease(this.progress(now));
-    return { cx: this.fromLayout.cx + (this.layout.cx - this.fromLayout.cx) * k, bottom: this.fromLayout.bottom + (this.layout.bottom - this.fromLayout.bottom) * k };
+    const f0 = this.fromLayout.fit || 1, f1 = this.layout.fit || 1;
+    return { cx: this.fromLayout.cx + (this.layout.cx - this.fromLayout.cx) * k, bottom: this.fromLayout.bottom + (this.layout.bottom - this.fromLayout.bottom) * k, fit: f0 + (f1 - f0) * k };
   }
   transitioning(now) { return this.progress(now) < 1; }
 
@@ -1727,13 +1735,13 @@ export class Puppet {
     d.l_ear += R.earL.a; d.r_ear -= R.earR.a; d.head += R.head.a;
     d.tail += R.tail.a + (now < this.wagUntil ? 26 * Math.sin(t * 15) * Math.min(1, (this.wagUntil - now) / 400) : 0);
     const M = this.transforms(d, breath);
-    const k = size / VIEW, groundY = VIEW - 14;
+    const k0 = size / VIEW, groundY = VIEW - 14, f = L.fit || 1, k = k0 * f;   // k: 캐릭터 그림 배율(화면에 맞춘 것 포함)
     const lift = d.lift * this.Hc;
-    let V = [k * dpr, 0, 0, k * dpr, k * dpr * (VIEW / 2 - L.cx), k * dpr * (groundY - L.bottom - lift)];
+    let V = [k * dpr, 0, 0, k * dpr, k0 * dpr * (VIEW / 2 - f * L.cx), k0 * dpr * (groundY - f * (L.bottom + lift))];
     // 늘이기·누르기 (발 쪽을 기준으로, 부피는 유지)
     const sq = Math.max(-0.12, Math.min(0.14, R.squash.a));
     if (Math.abs(sq) > 0.002) { const sy = 1 + sq, sx = 1 / Math.sqrt(sy), ax = L.cx, ay = L.bottom; V = mul(V, [sx, 0, 0, sy, ax - sx * ax, ay - sy * ay]); }
-    const toView = p => [k * (p[0] + VIEW / 2 - L.cx), k * (p[1] + groundY - L.bottom - lift)];
+    const toView = p => [k0 * (VIEW / 2 + f * (p[0] - L.cx)), k0 * (groundY + f * (p[1] - L.bottom - lift))];
     const Jw = {};
     for (const j of JOINTS) Jw[j] = toView(apply(M[OWNER[j]], this.rig.joints[j]));
     // 캐릭터 영역(화면 좌표)
@@ -1745,7 +1753,7 @@ export class Puppet {
         x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
       }
     }
-    const info = { k, size, ground: groundY * k, bb: [x0, y0, x1, y1], Jw, t, motion, extra,
+    const info = { k, size, ground: groundY * k0, bb: [x0, y0, x1, y1], Jw, t, motion, extra,
       Hc: this.Hc * k, headR: this.headR * k, shSpan: this.shSpan * k, armR: this.seg.radius.r_farm * k, pose: this.pose };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
@@ -1979,7 +1987,11 @@ function shadow(ctx, cx, y, rx, alpha) {
   ctx.save(); ctx.translate(cx, y); ctx.scale(1, 0.18); ctx.translate(-cx, -y);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, y, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
-function zz(ctx, x, y, s, t) {
+function zz(ctx, x, y, s, t, size = Infinity) {
+  // Z 세 개가 위·오른쪽으로 쌓이므로 캔버스 밖으로 나가지 않게 크기·위치를 맞춤
+  s = Math.min(s, size * 0.16);
+  y = Math.max(y, s * 2.5 + 2);
+  x = Math.min(x, size - s * 2.1 - 2);
   ctx.font = `900 ${s}px "Segoe UI", Arial, sans-serif`;
   ctx.lineJoin = "round";
   for (let i = 0; i < 3; i++) {
@@ -2060,9 +2072,9 @@ function drawFrontProps(ctx, prop, I) {
     }
   } else if (prop === "zz") {
     const [hx, hy] = Jw.head;
-    zz(ctx, hx + I.headR * 0.7, hy - I.headR * 0.4, I.headR * 0.9, t);
+    zz(ctx, hx + I.headR * 0.7, hy - I.headR * 0.4, I.headR * 0.9, t, I.size);
   } else if (prop === "cushion") {
-    zz(ctx, Jw.head[0] + I.headR * 0.2, I.bb[1] - I.headR * 0.3, I.headR * 0.8, t);
+    zz(ctx, Jw.head[0] + I.headR * 0.2, I.bb[1] - I.headR * 0.3, I.headR * 0.8, t, I.size);
   } else if (prop === "confetti") {
     const colors = ["#ff6363", "#ffc400", "#50be78", "#5a96ff", "#c86ee6"];
     let seed = 7;

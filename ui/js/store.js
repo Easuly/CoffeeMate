@@ -95,6 +95,65 @@ export async function clearCharacter() {
   localStorage.removeItem(RIG_KEY);
   channel.postMessage({ type: "character" });
 }
+// ── 캐릭터 보관함: 여러 캐릭터를 저장해두고 바꿔 끼우기 / 파일로 내보내기 ──
+const CHAR_KEYS = ["base", "source", "editsrc", "cleaned"];
+export async function listLibrary() { return (await idbGet("library").catch(() => null)) || []; }
+async function snapshotCurrent() {
+  const snap = { rig: JSON.parse(localStorage.getItem(RIG_KEY) || "null") };
+  for (const k of CHAR_KEYS) snap[k] = await idbGet(k).catch(() => null);
+  return snap;
+}
+async function thumbOf(url) {
+  const img = await loadImage(url), c = makeCanvas(96, 96);
+  c.getContext("2d").drawImage(img, 0, 0, 96, 96);
+  return c.toDataURL("image/png");
+}
+/** 지금 캐릭터를 보관함에 저장 (id를 주면 그 칸을 덮어씀) */
+export async function saveToLibrary(name, id = null) {
+  const snap = await snapshotCurrent();
+  if (!snap.base || !snap.rig) throw new Error("저장할 캐릭터가 없어요");
+  const lib = await listLibrary();
+  id = id || "c" + Date.now().toString(36);
+  await idbSet("lib:" + id, snap);
+  const item = { id, name: name || `캐릭터 ${lib.length + 1}`, thumb: await thumbOf(snap.base), saved: Date.now() };
+  const i = lib.findIndex(x => x.id === id);
+  if (i >= 0) lib[i] = item; else lib.push(item);
+  await idbSet("library", lib);
+  return item;
+}
+async function applySnapshot(snap) {
+  for (const k of CHAR_KEYS) { if (snap[k]) await idbSet(k, snap[k]); else await idbDel(k); }
+  localStorage.setItem(RIG_KEY, JSON.stringify(snap.rig));
+  channel.postMessage({ type: "character" });
+}
+export async function loadFromLibrary(id) {
+  const snap = await idbGet("lib:" + id);
+  if (!snap) throw new Error("저장된 캐릭터를 찾지 못했어요");
+  await applySnapshot(snap);
+}
+export async function deleteFromLibrary(id) {
+  await idbDel("lib:" + id);
+  await idbSet("library", (await listLibrary()).filter(x => x.id !== id));
+}
+export async function renameInLibrary(id, name) {
+  const lib = await listLibrary(), it = lib.find(x => x.id === id);
+  if (it) { it.name = name; await idbSet("library", lib); }
+}
+/** 캐릭터 파일(.coffeemate = JSON) 만들기: 보관함 id 또는 지금 캐릭터 */
+export async function exportCharacter(id = null, name = "캐릭터") {
+  const snap = id ? await idbGet("lib:" + id) : await snapshotCurrent();
+  if (!snap?.base) throw new Error("내보낼 캐릭터가 없어요");
+  return new Blob([JSON.stringify({ app: "CoffeeMate", version: 1, name, ...snap })], { type: "application/json" });
+}
+/** 캐릭터 파일 불러오기 → 지금 캐릭터로 쓰고 보관함에도 추가 */
+export async function importCharacterFile(file) {
+  const data = JSON.parse(await file.text());
+  if (data.app !== "CoffeeMate" || !data.base || !data.rig) throw new Error("CoffeeMate 캐릭터 파일이 아니에요");
+  const snap = { rig: data.rig }; for (const k of CHAR_KEYS) snap[k] = data[k] || null;
+  await applySnapshot(snap);
+  return saveToLibrary(data.name || file.name.replace(/\.[^.]+$/, ""));
+}
+
 /** 저장된 캐릭터 → { base: 512 캔버스, rig } 또는 null */
 export async function loadCharacter() {
   const url = await idbGet("base").catch(() => null);

@@ -41,6 +41,16 @@ export const SETTINGS_HTML = `
         </div>
       </div>
       <div class="card">
+        <h3>저장한 캐릭터 <small>눌러서 바꿔 끼우기 · 파일로 내보내서 다른 PC로 옮길 수 있어요</small></h3>
+        <div class="row libBar">
+          <input type="text" id="libName" placeholder="이름 (비우면 '캐릭터 N')" maxlength="30">
+          <button class="btn primary" id="libSave">💾 지금 캐릭터 저장</button>
+          <label class="btn ghost">⬆ 파일에서 불러오기<input type="file" id="libImport" accept=".coffeemate,application/json" hidden></label>
+        </div>
+        <div class="library" id="library"></div>
+        <p class="note" id="libNote"></p>
+      </div>
+      <div class="card">
         <h3>포즈 미리보기 <small>시간대에 따라 알아서 바뀌어요 · 누르면 화면 캐릭터에도 적용</small></h3>
         <div class="gallery" id="gallery"></div>
       </div>
@@ -112,6 +122,7 @@ export const SETTINGS_HTML = `
       </div>
       <div class="card"><h3>지금 상태</h3><p class="big" id="nowStatus"></p>
         <div class="row offRow" id="offRow" hidden><span class="note" id="offText"></span><button class="btn ghost" id="btnOffReset">원래 퇴근 시간으로</button></div>
+        <label class="sw"><input type="checkbox" data-cfg="show_tag"><span></span>캐릭터 아래(발밑) 퇴근 시간 표시</label>
         <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. 이번에 켜져 있는 동안만 적용되고, 위의 기본 퇴근 시간은 바뀌지 않아요.</p></div>
     </section>
 
@@ -148,7 +159,8 @@ export const SETTINGS_HTML = `
     <section class="tab" id="tab-display">
       <header><h1>표시</h1><p>캐릭터 크기, 움직임, 말풍선 같은 화면 설정이에요.</p></header>
       <div class="card form">
-        <label class="full">캐릭터 크기 <b id="sizeVal"></b><input type="range" min="90" max="300" step="5" data-cfg="size"></label>
+        <label class="full">캐릭터 크기 <b id="sizeVal"></b><input type="range" min="80" max="400" step="5" data-cfg="size"></label>
+        <p class="note">캐릭터 위에서 Ctrl + 마우스 휠로도 바로 키우고 줄일 수 있어요. 오른쪽 클릭 메뉴에도 있어요.</p>
         <label class="full">불투명도 <b id="opVal"></b><input type="range" min="0.3" max="1" step="0.05" data-cfg="opacity"></label>
         <label>포즈 바뀌는 주기 (분)<input type="number" min="1" max="60" data-cfg="pose_interval_min"></label>
       </div>
