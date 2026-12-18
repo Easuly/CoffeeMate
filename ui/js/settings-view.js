@@ -48,11 +48,29 @@ export const SETTINGS_HTML = `
 
     <!-- 부위 인식 -->
     <section class="tab" id="tab-rig">
-      <header><h1>부위 인식</h1><p>색칠된 영역이 함께 움직이는 부위예요. 점을 끌어서 관절 위치를 고칠 수 있어요.</p></header>
+      <header><h1>부위 인식</h1><p>색칠된 영역이 함께 움직이는 부위예요. 점을 끌어서 관절을 고치고, 부위가 틀리면 🖌 칠하기나 👆 클릭 지정으로 바로잡아요.</p></header>
       <div class="rigWrap">
-        <div class="card editorCard">
-          <canvas id="editor"></canvas>
-          <div class="tip" id="tip"></div>
+        <div class="editorCol">
+          <div class="card editorCard">
+            <canvas id="editor"></canvas>
+            <div class="tip" id="tip"></div>
+          </div>
+          <div class="card toolCard">
+            <div class="modeBar">
+              <span class="modeLabel" id="modeLabel">관절 점 옮기기</span>
+              <div class="grow"></div>
+              <div class="zoomBox" title="휠: 확대·축소 / 오른쪽 버튼·Space+드래그: 이동">
+                <button class="btn ghost small" id="zoomOut">−</button><b id="zoomVal">100%</b><button class="btn ghost small" id="zoomIn">+</button><button class="btn ghost small" id="zoomFit">맞춤</button>
+              </div>
+              <button class="btn ghost small" id="modeJoints">관절 점 모드로</button>
+            </div>
+            <div class="row brushRow" id="brushRow">
+              <label class="penSize">붓 크기 <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b></label>
+              <div class="grow"></div>
+              <button class="btn ghost small" id="paintUndo" title="Ctrl+Z">↶ 되돌리기</button>
+              <button class="btn ghost small" id="paintClear">칠한 것 모두 지우기</button>
+            </div>
+          </div>
         </div>
         <div class="rigSide">
           <div class="card">
@@ -65,7 +83,13 @@ export const SETTINGS_HTML = `
             <label class="sw"><input type="checkbox" id="hasArms"><span></span>팔 있음</label>
             <label class="sw"><input type="checkbox" id="hasLegs"><span></span>다리 있음</label>
             <label class="sw"><input type="checkbox" id="showParts" checked><span></span>부위 색으로 보기</label>
-            <div class="legend" id="legend"></div>
+            <div class="partList" id="partList"></div>
+          </div>
+          <div class="card">
+            <h3>눈</h3>
+            <label class="sw"><input type="checkbox" id="blinkOn"><span></span>눈 깜빡이기</label>
+            <label class="penSize full">눈꺼풀 크기 <input type="range" id="eyeScale" min="0.6" max="1.8" step="0.05"><b id="eyeScaleVal"></b></label>
+            <p class="note" id="eyeInfo"></p>
           </div>
           <div class="card">
             <h3>미리보기</h3>
@@ -130,6 +154,7 @@ export const SETTINGS_HTML = `
       </div>
       <div class="card">
         <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>잔잔하게 움직이기 <small>숨쉬기·타자·커피 한 모금 같은 작은 동작</small></label>
+        <label class="sw"><input type="checkbox" data-cfg="touch"><span></span>만지면 반응하기 <small>볼·배 잡아당기기, 귀·꼬리·머리 톡 건드리기 (눈 깜빡임은 부위 인식 탭)</small></label>
         <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>
         <label class="sw"><input type="checkbox" data-cfg="locked"><span></span>위치 잠금 <small>드래그로 안 움직이게</small></label>
         <label class="sw" id="autostartRow"><input type="checkbox" id="autostart"><span></span>Windows 시작할 때 자동 실행</label>

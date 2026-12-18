@@ -31,6 +31,12 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (5)
+
+- Joints bend by stretching instead of splitting.
+- Paint or click to assign each part (ears and tail too), with zoom in the editor.
+- Blinking eyes, and the character reacts when you poke or pull its cheeks, belly, ears or tail.
+
 ### 0.4.x - 2026-12-18 (4)
 
 - New speech bubble tab (on/off, timing, font, appearance, your own lines).

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (5)
+
+- Joints stretch instead of splitting: the area around each joint is drawn as a mesh that blends from the parent part to the moving part, and the body is drawn a little further under the head, so no gaps open when the character bends.
+- Part painting in the Parts tab: every part (head, body, left/right arm, left/right leg, ear, tail, auto) has a brush and a click-to-assign button. Click-to-assign takes the connected area of similar color, the holes inside it (eyes, cheeks) and its outline. Painting the head moves the neck and head points to match. Brush size, undo (Ctrl+Z) and clear.
+- Zoom and pan in the Parts editor: mouse wheel, −/+/fit buttons, right or middle drag or Space+drag to move.
+- Ears and tail: assign them in the Parts tab and they sway, twitch and wag.
+- Eyes are found automatically and blink, with double blinks; half closed when sleepy, closed when lying down. Blink on/off, lid size and eye positions are editable.
+- Touch the character: drag a cheek or the belly to stretch it and it springs back, click to poke it, click the ears, tail or head for a reaction. Can be turned off in the Display tab.
+- Fixed the leave-time controls staying open after the mouse left the character (a window drag could swallow the mouse-up).
+- The laptop in the computer pose no longer covers the face of big-headed characters.
+
 ## 0.4.x - 2026-12-18 (4)
 
 - Speech bubble tab: turn bubbles off, when to show them (always, on hover, on pose change), remaining time on/off, duration, font size, font family, appearance (smooth, fast, slow, pop, none), per-pose lines, live preview.

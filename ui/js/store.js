@@ -4,7 +4,7 @@ import { loadImage, makeCanvas, CANVAS } from "./engine.js";
 export const DEFAULTS = {
   work_start: "09:00", work_end: "18:00", lunch_start: "12:00", lunch_end: "13:00",
   work_days: [1, 2, 3, 4, 5],          // JS 요일: 0=일 … 6=토
-  size: 150, opacity: 1, motion: true, pose_interval_min: 4,
+  size: 150, opacity: 1, motion: true, touch: true, pose_interval_min: 4,
   bubble_always: false, bubble_on_hover: true, bubble_on_pose: true, bubble_seconds: 6,
   bubble_font: 13, bubble_show_time: true, comments: {},
   bubble_enabled: true, bubble_family: "", bubble_anim: "smooth",

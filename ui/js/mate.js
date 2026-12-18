@@ -65,6 +65,7 @@ async function placeFirstTime() {
 async function loadPuppet() {
   const ch = await loadCharacter();
   puppet = ch ? new Puppet(ch.base, ch.rig) : null;
+  globalThis.__cmPuppet = puppet;   // 진단용
   root.classList.toggle("empty", !puppet);
   if (puppet) nextPose(false, true);
   refreshText(true);
@@ -149,7 +150,7 @@ for (const b of document.querySelectorAll("#adj button")) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (!puppet) return;
-  const moving = cfg.motion || puppet.transitioning(now);
+  const moving = cfg.motion || puppet.transitioning(now) || puppet.busy();
   const dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(cfg.size * dpr)) { cv.width = cv.height = Math.round(cfg.size * dpr); dirty = true; }
   if (!moving && !dirty) return;
@@ -160,16 +161,54 @@ function frame(now) {
 
 // ── 마우스: 드래그 이동 / 클릭 한마디 / 더블클릭 포즈 / 우클릭 메뉴 ──
 let down = null;
-window.addEventListener("mousedown", e => { if (e.button === 0) down = { x: e.screenX, y: e.screenY, moved: false }; });
-window.addEventListener("mousemove", e => {
-  if (!down || down.moved || !(e.buttons & 1)) return;
-  if (Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
-    down.moved = true;
-    if (!cfg.locked) currentWindow()?.startDragging().catch(() => {});
+// 볼·배는 잡아당기기, 귀·꼬리·머리는 톡 건드리면 반응
+const TOUCH_TALK = {
+  cheek: ["말랑말랑…", "볼 늘어나요!", "으에에", "그만 당겨요~"],
+  belly: ["간지러워요!", "배 찌르지 마요 ㅋㅋ", "꾹!", "점심 먹어서 빵빵해요"],
+  ear: ["귀 간지러워요", "쫑긋!", "잘 듣고 있어요"],
+  tail: ["살랑살랑~", "꼬리는 왜요?", "신난다!"],
+  head: ["쓰담쓰담?", "헤헤", "오늘도 고생 많아요"],
+};
+const talk = k => { if (cfg.bubble_enabled !== false && Math.random() < 0.6) { const a = TOUCH_TALK[k]; showBubble(a[(Math.random() * a.length) | 0], 3); } };
+function canvasXY(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cfg.size / r.width, (e.clientY - r.top) * cfg.size / r.height]; }
+let squish = null;
+window.addEventListener("mousedown", e => {
+  if (e.button !== 0) return;
+  down = { x: e.screenX, y: e.screenY, moved: false, t: performance.now() };
+  if (puppet && zone === "char" && cfg.touch !== false) {
+    const h = puppet.pick(...canvasXY(e));
+    down.hit = h;
+    if (h && (h.zone === "cheek" || h.zone === "belly")) { squish = puppet.grab(h); dirty = true; }
   }
 });
+window.addEventListener("mousemove", e => {
+  if (down && !(e.buttons & 1)) { endSquish(false); down = null; return; }   // 버튼을 뗀 걸 놓쳤으면 정리
+  if (squish) {   // 볼·배를 잡은 동안엔 창을 끌지 않고 늘림
+    puppet.dragTo(squish, ...canvasXY(e));
+    if (Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) down.stretched = true;
+    return;
+  }
+  if (!down || down.moved) return;
+  if (Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
+    down.moved = true;
+    // 창 끌기는 운영체제가 맡아서 끝나도 mouseup이 안 올 수 있음 → 끝나면 직접 정리
+    if (!cfg.locked) currentWindow()?.startDragging().catch(() => {}).finally(() => { down = null; });
+  }
+});
+function endSquish(click) {
+  if (!squish) return;
+  puppet.release(squish, click); squish = null;
+}
 window.addEventListener("mouseup", e => {
-  if (e.button === 0 && down && !down.moved && puppet && zone === "char") showBubble(commentFor(puppet.pose), bubbleSec());
+  if (e.button === 0 && down && !down.moved && puppet && zone === "char") {
+    const h = down.hit;
+    if (squish) { const click = !down.stretched; endSquish(click); talk(h.zone); }
+    else if (h?.zone === "ear") { puppet.flickEar(h.side); talk("ear"); }
+    else if (h?.zone === "tail") { puppet.wagTail(); talk("tail"); }
+    else if (h?.zone === "head" && cfg.touch !== false) { puppet.bop(); talk("head"); }
+    else showBubble(commentFor(puppet.pose), bubbleSec());
+  }
+  endSquish(false);
   down = null;
 });
 window.addEventListener("dblclick", () => { if (zone === "char") nextPose(true); });
@@ -207,6 +246,8 @@ if (tauri) {
       const x = (cur.x - pos.x) / sf, y = (cur.y - pos.y) / sf;
       const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
       const z = inside && !updatingText ? hitTest(x, y) : (updatingText && inside ? "char" : "");
+      // 눌린 상태가 남아 있어도 커서가 창 밖에 오래 있으면 끝난 것으로 봄 (호버가 안 닫히던 문제)
+      if (down && !inside && performance.now() - down.t > 400) { endSquish(false); down = null; }
       const dragging = down && down.moved;
       setHit(!!z || !!dragging, z || (dragging ? zone : ""));
       const ignore = !(z || dragging || down);
@@ -217,8 +258,9 @@ if (tauri) {
   poll();
 } else {
   addEventListener("mousemove", e => { const z = hitTest(e.clientX, e.clientY); setHit(!!z, z); });
-  root.addEventListener("mouseleave", () => setHit(false));
 }
+document.documentElement.addEventListener("mouseleave", () => { if (!down) setHit(false); });
+addEventListener("blur", () => { endSquish(false); down = null; });
 window.addEventListener("contextmenu", e => { e.preventDefault(); if (hit || !puppet) showMenu(e); });
 
 function openSettings() {
