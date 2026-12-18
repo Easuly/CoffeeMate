@@ -2,7 +2,7 @@
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
 import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
-import { workStatus, todayOffset, setTodayOffset, todayEnd, fmtOffset } from "./status.js";
+import { workStatus, todayEnd, fmtOffset } from "./status.js";
 
 const $ = id => document.getElementById(id);
 if (!tauri) document.body.classList.add("no-acrylic");   // 브라우저 미리보기: 아크릴 대신 배경 그림
@@ -45,13 +45,14 @@ for (const [d, label] of DAY_ORDER) {
   };
   $("days").appendChild(b);
 }
+let sessionOffset = 0;   // 캐릭터 창이 알려주는 이번 실행 동안의 조정값
 function updateNow() {
-  $("nowStatus").textContent = workStatus(cfg).bubble;
-  const off = todayOffset(cfg);
-  $("offRow").hidden = !off;
-  if (off) $("offText").textContent = `오늘만 퇴근 ${todayEnd(cfg)} (기본 ${cfg.work_end}보다 ${fmtOffset(off)})`;
+  const c = { ...cfg, _offset: sessionOffset };
+  $("nowStatus").textContent = workStatus(c).bubble;
+  $("offRow").hidden = !sessionOffset;
+  if (sessionOffset) $("offText").textContent = `이번 실행 동안만 퇴근 ${todayEnd(c)} (기본 ${cfg.work_end}보다 ${fmtOffset(sessionOffset)})`;
 }
-$("btnOffReset").onclick = () => { cfg = updateConfig(c => setTodayOffset(c, 0)); flashSaved(); updateNow(); };
+$("btnOffReset").onclick = () => channel.postMessage({ type: "offset-set", min: 0 });
 showLabels(); updateNow(); setInterval(updateNow, 10000);
 
 // ── 캐릭터 가져오기 ──
@@ -297,7 +298,11 @@ if (tauri) {
 } else $("autostartRow").style.display = "none";
 
 // 다른 창에서 설정이 바뀌면 반영
-channel.onmessage = ev => { if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); } };
+channel.onmessage = ev => {
+  if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); }
+  if (ev.data?.type === "offset") { sessionOffset = ev.data.min || 0; updateNow(); }
+};
+channel.postMessage({ type: "offset?" });
 
 // ── 시작 ──
 const saved = await loadCharacter();

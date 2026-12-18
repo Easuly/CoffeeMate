@@ -86,7 +86,7 @@ export const SETTINGS_HTML = `
       </div>
       <div class="card"><h3>지금 상태</h3><p class="big" id="nowStatus"></p>
         <div class="row offRow" id="offRow" hidden><span class="note" id="offText"></span><button class="btn ghost" id="btnOffReset">원래 퇴근 시간으로</button></div>
-        <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 오늘 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. (오늘만 적용)</p></div>
+        <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. 이번에 켜져 있는 동안만 적용되고, 위의 기본 퇴근 시간은 바뀌지 않아요.</p></div>
     </section>
 
     <!-- 표시 -->

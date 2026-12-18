@@ -1,7 +1,7 @@
 // 화면에 떠 있는 캐릭터 창
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
 import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke } from "./store.js";
-import { workStatus, COMMENTS, pickPose, pick, todayOffset, setTodayOffset, todayEnd, fmtOffset } from "./status.js";
+import { workStatus as baseStatus, COMMENTS, pickPose, pick, todayEnd, fmtOffset } from "./status.js";
 
 const ONBOARD = "우클릭해서 설정에서 원하는 캐릭터를\n넣고 설정을 해주세요";
 const BUBBLE_ROOM = 92, TAG_ROOM = 40;
@@ -12,7 +12,11 @@ let cfg = loadConfig();
 let puppet = null, ctx = cv.getContext("2d");
 let state = null, bubbleUntil = 0, comment = "", hover = false;
 let poseTimer = null, dirty = true, lastDraw = 0;
-let updatingText = "";   // 업데이트 중이면 말풍선을 이 문구로 고정
+let updatingText = "";
+// 퇴근 시간 조정: 이번 실행 동안만 (설정에 저장하지 않음)
+let sessionOffset = 0;
+const withOffset = () => ({ ...cfg, _offset: sessionOffset });
+const workStatus = c => baseStatus({ ...c, _offset: sessionOffset });   // 업데이트 중이면 말풍선을 이 문구로 고정
 
 // ── 창 크기/배치 ──
 function layout() {
@@ -88,10 +92,9 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
-  tagText.textContent = st.tag + (todayOffset(cfg) ? " ·" : "");
-  const off = todayOffset(cfg);
-  $("adjTime").textContent = todayEnd(cfg);
-  $("adjTime").classList.toggle("changed", !!off);
+  tagText.textContent = st.tag + (sessionOffset ? " ·" : "");
+  $("adjTime").textContent = todayEnd(withOffset());
+  $("adjTime").classList.toggle("changed", !!sessionOffset);
   tag.classList.toggle("hot", st.state === "done" || st.state === "almost");
   barFill.parentElement.style.display = st.progress === null || ["done", "off", "before"].includes(st.state) ? "none" : "";
   barFill.style.width = `${Math.round((st.progress || 0) * 100)}%`;
@@ -100,6 +103,12 @@ function refreshText(force = false) {
   if (comment && Date.now() < bubbleUntil && !["done", "off"].includes(st.state)) text = `${comment}\n${st.bubble.split("\n").pop()}`;
   bubble.textContent = text;
   bubble.classList.toggle("show", !!showing);
+}
+
+function setOffset(min) {
+  sessionOffset = Math.max(-12 * 60, Math.min(12 * 60, min));
+  channel.postMessage({ type: "offset", min: sessionOffset });   // 설정 창 '지금 상태'에 표시
+  refreshText(true);
 }
 
 // ── 오늘 퇴근 시간 조절 (태그에 마우스를 올리면) ──
@@ -111,9 +120,8 @@ for (const b of document.querySelectorAll("#adj button")) {
   b.addEventListener("dblclick", e => e.stopPropagation());
   b.addEventListener("click", e => {
     e.stopPropagation();
-    cfg = updateConfig(c => setTodayOffset(c, todayOffset(c) + Number(b.dataset.d)));
-    const off = todayOffset(cfg);
-    showBubble(off ? `오늘 퇴근 ${todayEnd(cfg)} (${fmtOffset(off)})` : `오늘 퇴근 ${todayEnd(cfg)} (원래대로)`, 4);
+    setOffset(sessionOffset + Number(b.dataset.d));
+    showBubble(sessionOffset ? `이번만 퇴근 ${todayEnd(withOffset())} (${fmtOffset(sessionOffset)})` : `퇴근 ${todayEnd(withOffset())} (원래대로)`, 4);
   });
 }
 
@@ -201,6 +209,8 @@ channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();
   if (ev.data?.type === "character") loadPuppet().then(() => showBubble("새 캐릭터 준비 완료!", 6));
   if (ev.data?.type === "pose" && puppet) setPose(ev.data.pose);
+  if (ev.data?.type === "offset?") channel.postMessage({ type: "offset", min: sessionOffset });
+  if (ev.data?.type === "offset-set") setOffset(ev.data.min || 0);
 };
 
 // ── 자동 업데이트 알림 (Rust → 말풍선) ──
