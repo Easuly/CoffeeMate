@@ -342,6 +342,86 @@ export function chainScore(base, pts, neck, pelvis) {
   return n ? 0.5 * inside / n + 0.5 * notTorso / n : 0;
 }
 
+// ───────────────────────── 리깅 적합도 ─────────────────────────
+/** 그림 테두리에 캐릭터가 닿아 있는지 (잘린 그림인지) */
+export function touchesEdge(c) {
+  const { data } = ctx2d(c).getImageData(0, 0, c.width, c.height);
+  const W = c.width, H = c.height;
+  let hit = 0, total = 0;
+  const check = i => { total++; if (data[i * 4 + 3] > 60) hit++; };
+  for (let x = 0; x < W; x++) { check(x); check((H - 1) * W + x); }
+  for (let y = 0; y < H; y++) { check(y * W); check(y * W + W - 1); }
+  return hit / total > 0.02;
+}
+
+/**
+ * 이 그림이 팔다리로 움직이기 좋은지 점수(0~100)와 이유.
+ * 전신 여부, 팔이 몸에서 떨어져 있는지, 다리, 정면인지, 잘린 그림인지 확인.
+ */
+export function assessRig(base, rig, { cutOff = false } = {}) {
+  const P = pixels(base), J = rig.joints, issues = [];
+  const bb = alphaBBox(base) || [0, 0, CANVAS, CANVAS];
+  const H = bb[3] - bb[1], Wd = bb[2] - bb[0];
+  let score = 100;
+  const opaque = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[y * P.W + x]; };
+  if (rig.has_arms === false) { score -= 30; issues.push("팔을 찾지 못했어요"); }
+  else {
+    // 아랫팔에서 몸 쪽으로 조금 떨어진 곳이 비어 있으면 팔이 몸에서 떨어진 것
+    const seg = segment(base, rig);
+    let sep = 0, n = 0;
+    for (const s of ["l", "r"]) {
+      const a = J[`${s}_elbow`], b = J[`${s}_hand`], r = seg.radius[`${s}_farm`];
+      const dir = Math.sign(J.pelvis[0] - a[0]) || 1;
+      for (let t = 0.2; t <= 0.9; t += 0.1) {
+        const x = a[0] + (b[0] - a[0]) * t + dir * r * 1.8, y = a[1] + (b[1] - a[1]) * t;
+        n++; if (!opaque(x, y)) sep++;
+      }
+    }
+    if (n && sep / n < 0.35) { score -= 20; issues.push("팔이 몸에 붙어 있어서 움직임이 어색할 수 있어요"); }
+  }
+  if (rig.has_legs === false) { score -= 20; issues.push("다리가 안 보이거나 서로 붙어 있어요"); }
+  if (H / Math.max(1, Wd) < 1.1) { score -= 15; issues.push("전신이 다 나온 그림이 아닌 것 같아요"); }
+  if (Math.abs(J.neck[0] - J.pelvis[0]) / Math.max(1, H) > 0.1) { score -= 15; issues.push("몸이 기울었거나 옆을 보고 있어요"); }
+  if (cutOff) { score -= 15; issues.push("그림 가장자리에서 캐릭터가 잘려 있어요"); }
+  return { score: Math.max(0, score), issues };
+}
+
+// ───────────────────────── AI로 리깅용 다시 그리기 ─────────────────────────
+const REDRAW_PROMPT = `Redraw the character from the reference image as a clean full-body sprite for 2D skeletal animation.
+Keep the SAME character: identical face, hair, outfit, colors, proportions and art style.
+Pose: standing straight and facing the viewer directly (front view). Arms relaxed and held slightly away from the body (A-pose, about 20 degrees), hands open and visible, not touching the body. Legs straight and slightly apart with a clear gap between them, feet visible.
+Full body visible from head to feet with a small margin, centered.
+Background: one flat solid pure white color. No shadow, no floor, no text, no frame, no props, nothing held in the hands.
+If some body parts are not visible in the reference, draw them consistently with the character's style.`;
+
+function extractImageUrl(data) {
+  const msg = data?.choices?.[0]?.message;
+  if (!msg) return null;
+  for (const im of msg.images || []) { const u = im?.image_url?.url; if (u) return u; }
+  if (Array.isArray(msg.content)) for (const p of msg.content) { const u = p?.image_url?.url || p?.url; if (u && /image/.test(p.type || "")) return u; }
+  return null;
+}
+
+/** 참고 이미지(캔버스)를 보내 같은 캐릭터를 리깅하기 좋은 자세로 다시 그림 → 이미지 요소 */
+export async function aiRedraw(ref, apiKey, model) {
+  if (!apiKey) throw new Error("OpenRouter API 키가 비어 있어요");
+  const c = makeCanvas(ref.width, ref.height), g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(ref, 0, 0);
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "CoffeeMate" },
+    body: JSON.stringify({
+      model, modalities: ["image", "text"], image_config: { aspect_ratio: "1:1" },
+      messages: [{ role: "user", content: [{ type: "text", text: REDRAW_PROMPT }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }] }],
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (data.error) throw new Error("API 오류: " + (data.error.message || JSON.stringify(data.error)));
+  const url = extractImageUrl(data);
+  if (!url) throw new Error(`모델이 이미지를 돌려주지 않았어요 (이미지 출력 모델인지 확인, HTTP ${r.status})`);
+  return loadImage(url);
+}
+
 // ───────────────────────── 관절 다듬기 ─────────────────────────
 // ① 실루엣 밖 점은 가장 가까운 캐릭터 픽셀로 ② 팔꿈치·손·무릎·발은 팔다리 단면 가운데로
 // ③ 왼쪽/오른쪽이 뒤바뀌면 교환 ④ 어깨는 목 아래, 엉덩이는 어깨 아래, 발은 가장 아래

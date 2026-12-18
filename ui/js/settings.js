@@ -1,7 +1,7 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, saveCharacter, saveRig, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
+import { loadConfig, saveConfig, saveCharacter, saveRig, saveSource, loadSource, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
 import { workStatus } from "./status.js";
 
 const $ = id => document.getElementById(id);
@@ -48,33 +48,101 @@ const busy = (on, text = "처리 중…") => { $("busy").classList.toggle("on", 
 const step = (name, st) => { const el = document.querySelector(`[data-step="${name}"]`); el.className = st || ""; };
 const tick = () => new Promise(r => setTimeout(r, 30));   // 화면 갱신할 틈
 
+/** 원본 캔버스 → 배경 제거·인식까지 (steps 표시는 show=true일 때) */
+async function analyze(orig, show = true) {
+  const st = (n, v) => show && step(n, v);
+  st("bg", "run"); await tick();
+  const cleaned = E.removeBackground(orig);
+  const cutOff = E.touchesEdge(cleaned);
+  const b = E.normalize(cleaned);
+  st("bg", "ok"); st("sil", "run"); await tick();
+  const heur = E.autoDetect(b);
+  st("sil", "ok"); st("ai", "run"); await tick();
+  let result = { rig: heur, used: 0, score: 0 };
+  try { result = await enhanceWithLocalAI(b, heur); } catch (e) { console.warn("로컬 AI 실패", e); }
+  finally { releaseLocalAI(); }   // 메모리 바로 반납
+  st("ai", "ok"); st("fit", "run"); await tick();
+  result.rig.cut_off = cutOff;
+  return { base: b, rig: result.rig, used: result.used };
+}
+
 async function importImage(file) {
   if (!file || !file.type.startsWith("image/")) return;
   ["bg", "sil", "ai", "fit"].forEach(s => step(s, ""));
   busy(true, "캐릭터 분석 중…");
   const url = URL.createObjectURL(file);
   try {
-    const img = await E.loadImage(url);
-    step("bg", "run"); await tick();
-    const b = E.normalize(E.removeBackground(E.imageToCanvas(img, 1024)));
-    step("bg", "ok"); step("sil", "run"); await tick();
-    const heur = E.autoDetect(b);
-    step("sil", "ok"); step("ai", "run"); await tick();
-    let result = { rig: heur, used: 0, score: 0 };
-    try { result = await enhanceWithLocalAI(b, heur); } catch (e) { console.warn("로컬 AI 실패", e); }
-    finally { releaseLocalAI(); }   // 메모리 바로 반납
-    step("ai", "ok"); step("fit", "run"); await tick();
-    await saveCharacter(b, result.rig);
+    const orig = E.imageToCanvas(await E.loadImage(url), 1024);
+    const res = await analyze(orig);
+    await saveCharacter(res.base, res.rig);
+    await saveSource(orig);
     step("fit", "ok");
-    setCharacter(b, result.rig);
-    const parts = ["머리", "몸통", result.rig.has_arms && "팔", result.rig.has_legs && "다리"].filter(Boolean).join(" · ");
-    $("charStatus").textContent = `인식 완료: ${parts}` + (result.used ? ` (로컬 AI가 관절 ${result.used}곳을 잡았어요)` : " (실루엣·색 분석으로 찾았어요)") + " — 어긋나면 '부위 인식'에서 고쳐주세요.";
+    setCharacter(res.base, res.rig);
+    const parts = ["머리", "몸통", res.rig.has_arms && "팔", res.rig.has_legs && "다리"].filter(Boolean).join(" · ");
+    $("charStatus").textContent = `인식 완료: ${parts}` + (res.used ? ` (로컬 AI가 관절 ${res.used}곳을 잡았어요)` : " (실루엣·색 분석으로 찾았어요)") + " — 어긋나면 '부위 인식'에서 고쳐주세요.";
   } catch (e) {
     $("charStatus").textContent = "처리 실패: " + e.message;
   } finally {
     URL.revokeObjectURL(url); busy(false);
   }
 }
+
+// ── 리깅 적합도 + AI 다시 그리기 ──
+function grade(score) {
+  return score >= 80 ? ["good", "좋아요, 이대로 써도 돼요"] : score >= 60 ? ["ok", "괜찮아요, 다시 그리면 더 자연스러워요"] : ["bad", "다시 그리기를 추천해요"];
+}
+function showAssess() {
+  const box = $("assess");
+  if (!base || !rig) { box.hidden = true; return; }
+  const { score, issues } = E.assessRig(base, rig, { cutOff: !!rig.cut_off });
+  const [cls, label] = grade(score);
+  box.hidden = false;
+  box.classList.toggle("low", score < 75);
+  $("assessScore").className = "score " + cls;
+  $("assessScore").textContent = score + "점";
+  $("assessLabel").textContent = "리깅 적합도 · " + label;
+  $("assessIssues").innerHTML = issues.map(t => `<li>${t}</li>`).join("");
+}
+function drawFit(canvas, b) {
+  const g = canvas.getContext("2d"); g.clearRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(b, 0, 0, canvas.width, canvas.height);
+}
+let candidate = null;
+async function redraw() {
+  if (!base) return;
+  if (!cfg.api_key) {
+    alert("다시 그리기는 '온라인 AI' 탭의 OpenRouter API 키가 필요해요.");
+    document.querySelector('[data-tab="ai"]').click();
+    return;
+  }
+  $("redrawModal").hidden = true;
+  busy(true, "AI가 다시 그리는 중… (보통 20~40초)");
+  try {
+    const ref = (await loadSource()) || base;
+    const img = await E.aiRedraw(ref, cfg.api_key, cfg.image_model || "google/gemini-2.5-flash-image");
+    $("busyText").textContent = "다시 그린 그림 분석 중…";
+    candidate = await analyze(E.imageToCanvas(img, 1024), false);
+    drawFit($("cmpOld"), base); drawFit($("cmpNew"), candidate.base);
+    const so = E.assessRig(base, rig, { cutOff: !!rig.cut_off }).score;
+    const sn = E.assessRig(candidate.base, candidate.rig, { cutOff: !!candidate.rig.cut_off }).score;
+    $("cmpOldScore").textContent = `· ${so}점`; $("cmpNewScore").textContent = `· ${sn}점`;
+    $("redrawModal").hidden = false;
+  } catch (e) {
+    alert("다시 그리기 실패: " + e.message);
+  } finally { busy(false); }
+}
+$("btnRedraw").onclick = redraw;
+$("btnAgain").onclick = redraw;
+$("btnKeep").onclick = () => { $("redrawModal").hidden = true; candidate = null; };
+$("btnUseNew").onclick = async () => {
+  if (!candidate) return;
+  $("redrawModal").hidden = true;
+  await saveCharacter(candidate.base, candidate.rig);   // 원본(source)은 그대로 두고 다음 다시 그리기 참고용으로 씀
+  setCharacter(candidate.base, candidate.rig);
+  $("charStatus").textContent = "다시 그린 그림으로 바꿨어요.";
+  candidate = null;
+};
+
 $("file").onchange = e => importImage(e.target.files[0]);
 const drop = $("drop");
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
@@ -94,6 +162,7 @@ function setCharacter(b, r) {
   if (base) sc.drawImage(base, 0, 0, 320, 320);
   rebuildPuppets();
   drawEditor();
+  showAssess();
 }
 function rebuildPuppets() {
   const g = $("gallery"); g.innerHTML = ""; galleryPups = []; previewPup = null; overlay = null;
@@ -138,8 +207,8 @@ function drawEditor() {
   const dpr = devicePixelRatio || 1;
   ed.width = ed.height = Math.round(ES * dpr);
   const g = ed.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (let y = 0; y < ES; y += 16) for (let x = 0; x < ES; x += 16) { g.fillStyle = ((x + y) / 16) % 2 ? "rgba(255,255,255,.7)" : "rgba(235,238,244,.7)"; g.fillRect(x, y, 16, 16); }
-  if (!base || !rig) { g.fillStyle = "#8a91a3"; g.font = "14px " + getComputedStyle(document.body).fontFamily; g.textAlign = "center"; g.fillText("먼저 '캐릭터'에서 이미지를 넣어주세요", ES / 2, ES / 2); return; }
+  for (let y = 0; y < ES; y += 16) for (let x = 0; x < ES; x += 16) { g.fillStyle = ((x + y) / 16) % 2 ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.03)"; g.fillRect(x, y, 16, 16); }
+  if (!base || !rig) { g.fillStyle = "#7f879b"; g.font = "14px " + getComputedStyle(document.body).fontFamily; g.textAlign = "center"; g.fillText("먼저 '캐릭터'에서 이미지를 넣어주세요", ES / 2, ES / 2); return; }
   g.drawImage(base, 0, 0, ES, ES);
   if ($("showParts").checked && overlay) { g.globalAlpha = 0.5; g.drawImage(overlay, 0, 0, ES, ES); g.globalAlpha = 1; }
   const J = rig.joints;
@@ -178,7 +247,7 @@ ed.addEventListener("pointermove", e => {
 });
 ed.addEventListener("pointerup", () => { if (!dragJ) return; dragJ = null; rig.source = "manual"; applyRig(); });
 ed.addEventListener("pointerleave", () => { hoverJ = null; showTip(null); });
-function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); drawEditor(); }
+function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); drawEditor(); showAssess(); }
 $("hasArms").onchange = e => { if (rig) { rig.has_arms = e.target.checked; applyRig(); } };
 $("hasLegs").onchange = e => { if (rig) { rig.has_legs = e.target.checked; applyRig(); } };
 $("showParts").onchange = drawEditor;

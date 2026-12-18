@@ -30,6 +30,12 @@ export const SETTINGS_HTML = `
             <div data-step="bg">배경 지우기</div><div data-step="sil">실루엣·색 분석</div><div data-step="ai">로컬 AI 관절 인식</div><div data-step="fit">관절 다듬기</div>
           </div>
           <p class="status" id="charStatus"></p>
+          <div class="assess" id="assess" hidden>
+            <div class="assessHead"><span class="score" id="assessScore"></span><span id="assessLabel"></span></div>
+            <ul id="assessIssues"></ul>
+            <button class="btn" id="btnRedraw">✨ 리깅용으로 다시 그리기</button>
+            <span class="note" id="redrawNote">같은 캐릭터를 정면·팔다리가 잘 보이는 자세로 AI가 다시 그려요 (온라인 AI 키 필요)</span>
+          </div>
         </div>
       </div>
       <div class="card">
@@ -105,10 +111,26 @@ export const SETTINGS_HTML = `
       <div class="card form">
         <label class="full">OpenRouter API 키<input type="password" data-cfg="api_key" placeholder="sk-or-…"></label>
         <label class="full">관절 인식 모델<input type="text" data-cfg="vision_model"></label>
+        <label class="full">다시 그리기 모델 <small>(이미지를 만들 수 있는 모델)</small><input type="text" data-cfg="image_model"></label>
       </div>
-      <div class="card"><p class="note">· '부위 인식' 탭의 <b>온라인 AI</b> 버튼에서만 쓰여요 (요청 1번).<br>· 로컬 AI가 잘 못 잡는 독특한 캐릭터에 써보세요.<br>· 키는 이 PC에만 저장돼요.</p></div>
+      <div class="card"><p class="note">· <b>리깅용으로 다시 그리기</b>: 같은 캐릭터를 정면·A자 자세로 새로 그려요 (이미지 1장 요금).<br>· '부위 인식' 탭의 <b>온라인 AI</b> 버튼: 관절 위치만 찾아요 (요청 1번).<br>· 로컬 AI가 잘 못 잡는 독특한 캐릭터에 써보세요.<br>· 키는 이 PC에만 저장돼요.</p></div>
     </section>
   </main>
+</div>
+<div class="modal" id="redrawModal" hidden>
+  <div class="modalCard">
+    <h2>어느 그림으로 쓸까요?</h2>
+    <p class="note">다시 그린 그림은 디테일이 조금 달라질 수 있어요. 마음에 드는 쪽을 골라주세요.</p>
+    <div class="compare">
+      <figure><canvas id="cmpOld" width="300" height="300"></canvas><figcaption>지금 그림 <b id="cmpOldScore"></b></figcaption></figure>
+      <figure><canvas id="cmpNew" width="300" height="300"></canvas><figcaption>다시 그린 그림 <b id="cmpNewScore"></b></figcaption></figure>
+    </div>
+    <div class="row end">
+      <button class="btn ghost" id="btnKeep">지금 그림 유지</button>
+      <button class="btn" id="btnAgain">한 번 더 그리기</button>
+      <button class="btn primary" id="btnUseNew">다시 그린 그림 쓰기</button>
+    </div>
+  </div>
 </div>
 <div class="busy" id="busy"><div class="spinner"></div><span id="busyText">처리 중…</span></div>
 `;

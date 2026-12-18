@@ -31,6 +31,11 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (2)
+
+- Dark settings window.
+- Rig suitability score and one-click "Redraw for rigging" with a side-by-side comparison.
+
 ### 0.4.x - 2026-12-18
 
 - Fixed the app freezing when opening settings on Windows.
@@ -94,6 +99,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 | 부위 나누기 | 위치와 색을 함께 보고 머리·몸통·팔·다리를 나눕니다 |
 
 어긋난 곳은 설정의 **부위 인식**에서 점을 끌어 고칩니다.
+
+이미지를 넣으면 **리깅 적합도**(전신·팔 간격·다리·정면·잘림)를 점수로 보여 줍니다.
+점수가 낮으면 **리깅용으로 다시 그리기**로 같은 캐릭터를 정면·A자 자세로 새로 그리고, 원본과 나란히 비교해서 고릅니다. (온라인 AI 키 필요)
 
 ## 포즈
 

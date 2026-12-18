@@ -88,7 +88,7 @@ fn show_settings(app: &AppHandle) -> Result<(), String> {
         .effects(
             EffectsBuilder::new()
                 .effect(Effect::Acrylic)
-                .color(Color(245, 247, 252, 120))
+                .color(Color(18, 20, 28, 190))
                 .build(),
         )
         .build()

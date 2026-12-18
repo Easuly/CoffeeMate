@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (2)
+
+- Dark theme for the settings window, with a dark acrylic backdrop.
+- Rig suitability score after importing a character: checks full body, arms away from the body, visible legs, front view and cropping, and lists what to improve.
+- "Redraw for rigging": the online image model redraws the same character front-facing in an A-pose on a plain background. The original and the redraw are shown side by side with their scores; you pick which one to use.
+
 ## 0.4.x - 2026-12-18
 
 - Fixed the settings window showing the character page on Windows: both windows share one page and pick their screen by window label.
