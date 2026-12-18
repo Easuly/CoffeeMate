@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (4)
+
+- Speech bubble tab: turn bubbles off, when to show them (always, on hover, on pose change), remaining time on/off, duration, font size, font family, appearance (smooth, fast, slow, pop, none), per-pose lines, live preview.
+- The character window reacts only over the character, the countdown tag and the bubble; clicks on empty areas pass through to the windows behind.
+- Hovering the countdown tag shows only the leave-time controls (no bubble); an adjusted time is shown in yellow instead of a dot.
+- Background touch-up pen: restore wrongly removed areas or erase leftovers, with brush size, undo (Ctrl+Z) and reset, then re-recognize.
+- Line drawings: small gaps in outlines are closed before removing the background, so the inside of the drawing is kept.
+- Face-only characters move as one head instead of being split at a guessed neck; the suitability check suggests redrawing a body.
+- Small images are enlarged before processing so thin lines survive.
+- Review fixes: online AI requests time out instead of hanging, windows dragged off a disconnected monitor come back on screen, the canvas follows monitor scaling changes, other windows' changes refresh the settings inputs, in-app messages replace browser alert dialogs, update download failures are shown on the character.
+
 ## 0.4.x - 2026-12-18 (3)
 
 - Hover the countdown tag under the character to move the leave time by −1h, −10 min, +10 min or +1h. The change lasts only while the app is running and never changes the saved leave time; the settings window shows it and can reset it.

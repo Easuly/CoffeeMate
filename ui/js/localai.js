@@ -41,6 +41,7 @@ const avg = pts => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((
 
 /** 실루엣 분석 결과(heur)에 로컬 AI 관절을 관절별로 합침 → { rig, usedAI, count } */
 export async function enhanceWithLocalAI(base, heur) {
+  if (heur.head_only) return { rig: heur, used: 0, score: 0 };
   const body = await detectBody(base);
   if (!body || body.score < MIN_BODY) return { rig: heur, used: 0, score: body?.score || 0 };
   const kp = {};

@@ -1,10 +1,17 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
-import { workStatus, todayEnd, fmtOffset } from "./status.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke } from "./store.js";
+import { openMaskEditor } from "./maskeditor.js";
+import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
+import { workStatus, todayEnd, fmtOffset, COMMENTS } from "./status.js";
 
 const $ = id => document.getElementById(id);
+// 말풍선 글씨체·나오는 방식 목록 (설정값을 입력칸에 넣기 전에 채워 둬야 함)
+document.head.appendChild(Object.assign(document.createElement("style"), { textContent: BUBBLE_ANIM_CSS }));
+for (const [v, label] of BUBBLE_FONTS) $("bubFamily").add(new Option(label, v));
+for (const [v, label] of BUBBLE_ANIMS) $("bubAnim").add(new Option(label, v));
+for (const opt of $("bubFamily").options) if (opt.value) opt.style.fontFamily = `"${opt.value}"`;
 if (!tauri) document.body.classList.add("no-acrylic");   // 브라우저 미리보기: 아크릴 대신 배경 그림
 let cfg = loadConfig();
 let base = null, rig = null, overlay = null, puppet = null, galleryPups = [], previewPup = null;
@@ -20,12 +27,50 @@ for (const b of document.querySelectorAll(".nav")) b.onclick = () => {
 let savedTimer;
 function flashSaved() { $("saved").classList.add("show"); clearTimeout(savedTimer); savedTimer = setTimeout(() => $("saved").classList.remove("show"), 1500); }
 function commit(key) {
-  // 바뀐 값만 최신 설정에 반영 (캐릭터 창에서 바꾼 오늘 퇴근 시간 등을 덮어쓰지 않게)
+  // 바뀐 값만 최신 설정에 반영 (캐릭터 창 메뉴에서 바꾼 값 등을 덮어쓰지 않게)
   const val = cfg[key];
   cfg = key ? updateConfig(c => { c[key] = val; }) : (saveConfig(cfg), cfg);
   flashSaved(); showLabels(); updateNow();
+  if (key && key.startsWith("bubble_")) replayPreview();
 }
-function showLabels() { $("sizeVal").textContent = cfg.size + "px"; $("opVal").textContent = Math.round(cfg.opacity * 100) + "%"; }
+
+/** 말풍선 미리보기: 지금 설정으로 한 번 나타나게 */
+function replayPreview() {
+  const b = $("pvBubble");
+  applyBubbleStyle(b, cfg);
+  b.classList.remove("show");
+  void b.offsetWidth;
+  setTimeout(() => b.classList.add("show"), 120);
+}
+function showLabels() {
+  $("sizeVal").textContent = cfg.size + "px"; $("opVal").textContent = Math.round(cfg.opacity * 100) + "%";
+  applyBubbleStyle($("pvBubble"), cfg); $("pvBubble").classList.add("show");
+  $("bubSecVal").textContent = cfg.bubble_seconds + "초"; $("bubFontVal").textContent = cfg.bubble_font + "px";
+}
+// 포즈별 한마디 (한 줄에 하나)
+for (const k of E.POSE_KEYS) {
+  const lab = document.createElement("label");
+  const ta = document.createElement("textarea");
+  ta.placeholder = COMMENTS[k].join("\n");
+  ta.value = (cfg.comments?.[k] || []).join("\n");
+  ta.dataset.pose = k;
+  ta.addEventListener("change", () => {
+    const lines = ta.value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 20);
+    cfg = updateConfig(c => { c.comments = { ...(c.comments || {}), [k]: lines }; });
+    flashSaved();
+  });
+  lab.append(E.POSE_LABEL[k], ta);
+  $("comments").appendChild(lab);
+}
+/** 화면의 입력칸을 현재 설정값으로 맞춤 (다른 창에서 바꿨을 때도) */
+function syncInputs() {
+  for (const el of document.querySelectorAll("[data-cfg]")) {
+    if (el === document.activeElement && el.type !== "checkbox") continue;   // 입력 중인 칸은 그대로
+    const k = el.dataset.cfg;
+    if (el.type === "checkbox") el.checked = !!cfg[k]; else el.value = cfg[k];
+  }
+  for (const b of document.querySelectorAll("#days .chip")) b.classList.toggle("on", cfg.work_days.includes(Number(b.dataset.d)));
+}
 for (const el of document.querySelectorAll("[data-cfg]")) {
   const k = el.dataset.cfg;
   if (el.type === "checkbox") el.checked = !!cfg[k]; else el.value = cfg[k];
@@ -38,10 +83,10 @@ for (const el of document.querySelectorAll("[data-cfg]")) {
 const DAY_ORDER = [[1, "월"], [2, "화"], [3, "수"], [4, "목"], [5, "금"], [6, "토"], [0, "일"]];
 for (const [d, label] of DAY_ORDER) {
   const b = document.createElement("button");
-  b.className = "chip" + (cfg.work_days.includes(d) ? " on" : ""); b.textContent = label;
+  b.className = "chip" + (cfg.work_days.includes(d) ? " on" : ""); b.textContent = label; b.dataset.d = d;
   b.onclick = () => {
     cfg.work_days = cfg.work_days.includes(d) ? cfg.work_days.filter(x => x !== d) : [...cfg.work_days, d];
-    b.classList.toggle("on"); commit("work_days");
+    commit("work_days"); syncInputs();
   };
   $("days").appendChild(b);
 }
@@ -64,7 +109,11 @@ const tick = () => new Promise(r => setTimeout(r, 30));   // 화면 갱신할 �
 async function analyze(orig, show = true) {
   const st = (n, v) => show && step(n, v);
   st("bg", "run"); await tick();
-  const cleaned = E.removeBackground(orig);
+  return analyzeCleaned(E.removeBackground(E.ensureMinSize(orig)), show);
+}
+/** 배경을 지운 캔버스 → 부위 인식 */
+async function analyzeCleaned(cleaned, show = true) {
+  const st = (n, v) => show && step(n, v);
   const cutOff = E.touchesEdge(cleaned);
   const b = E.normalize(cleaned);
   st("bg", "ok"); st("sil", "run"); await tick();
@@ -75,19 +124,23 @@ async function analyze(orig, show = true) {
   finally { releaseLocalAI(); }   // 메모리 바로 반납
   st("ai", "ok"); st("fit", "run"); await tick();
   result.rig.cut_off = cutOff;
-  return { base: b, rig: result.rig, used: result.used };
+  return { base: b, rig: result.rig, used: result.used, cleaned };
 }
 
 async function importImage(file) {
-  if (!file || !file.type.startsWith("image/")) return;
+  if (!file || !(file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name))) {
+    if (file) $("charStatus").textContent = "이미지 파일만 넣을 수 있어요 (PNG·JPG·WEBP 등)";
+    return;
+  }
   ["bg", "sil", "ai", "fit"].forEach(s => step(s, ""));
   busy(true, "캐릭터 분석 중…");
   const url = URL.createObjectURL(file);
   try {
-    const orig = E.imageToCanvas(await E.loadImage(url), 1024);
+    const orig = E.ensureMinSize(E.imageToCanvas(await E.loadImage(url), 1024));
     const res = await analyze(orig);
     await saveCharacter(res.base, res.rig);
     await saveSource(orig);
+    await saveCanvas("editsrc", orig); await saveCanvas("cleaned", res.cleaned);
     step("fit", "ok");
     setCharacter(res.base, res.rig);
     const parts = ["머리", "몸통", res.rig.has_arms && "팔", res.rig.has_legs && "다리"].filter(Boolean).join(" · ");
@@ -123,8 +176,8 @@ let candidate = null;
 async function redraw() {
   if (!base) return;
   if (!cfg.api_key) {
-    alert("다시 그리기는 '온라인 AI' 탭의 OpenRouter API 키가 필요해요.");
     document.querySelector('[data-tab="ai"]').click();
+    $("aiHint").textContent = "다시 그리기를 쓰려면 여기에 OpenRouter API 키를 넣어주세요.";
     return;
   }
   $("redrawModal").hidden = true;
@@ -133,14 +186,16 @@ async function redraw() {
     const ref = (await loadSource()) || base;
     const img = await E.aiRedraw(ref, cfg.api_key, cfg.image_model || "google/gemini-2.5-flash-image");
     $("busyText").textContent = "다시 그린 그림 분석 중…";
-    candidate = await analyze(E.imageToCanvas(img, 1024), false);
+    const aiOrig = E.ensureMinSize(E.imageToCanvas(img, 1024));
+    candidate = await analyze(aiOrig, false);
+    candidate.orig = aiOrig;
     drawFit($("cmpOld"), base); drawFit($("cmpNew"), candidate.base);
     const so = E.assessRig(base, rig, { cutOff: !!rig.cut_off }).score;
     const sn = E.assessRig(candidate.base, candidate.rig, { cutOff: !!candidate.rig.cut_off }).score;
     $("cmpOldScore").textContent = `· ${so}점`; $("cmpNewScore").textContent = `· ${sn}점`;
     $("redrawModal").hidden = false;
   } catch (e) {
-    alert("다시 그리기 실패: " + e.message);
+    $("redrawNote").textContent = "다시 그리기 실패: " + e.message;
   } finally { busy(false); }
 }
 $("btnRedraw").onclick = redraw;
@@ -150,9 +205,34 @@ $("btnUseNew").onclick = async () => {
   if (!candidate) return;
   $("redrawModal").hidden = true;
   await saveCharacter(candidate.base, candidate.rig);   // 원본(source)은 그대로 두고 다음 다시 그리기 참고용으로 씀
+  await saveCanvas("editsrc", candidate.orig); await saveCanvas("cleaned", candidate.cleaned);   // 배경 다듬기는 다시 그린 그림 기준
   setCharacter(candidate.base, candidate.rig);
   $("charStatus").textContent = "다시 그린 그림으로 바꿨어요.";
   candidate = null;
+};
+
+// ── 배경 다듬기 (펜) ──
+$("btnMask").onclick = async () => {
+  if (!base) { $("charStatus").textContent = "먼저 캐릭터 이미지를 넣어주세요."; return; }
+  busy(true, "편집기 여는 중…");
+  let orig = await loadCanvas("editsrc") || await loadSource();
+  let note = "";
+  if (!orig) { orig = base; note = " (예전에 넣은 캐릭터라 원본이 없어서 지우기 위주로만 고칠 수 있어요)"; }
+  const auto = E.removeBackground(orig);
+  const cleaned = (await loadCanvas("cleaned")) || auto;
+  busy(false);
+  const sameSize = cleaned.width === orig.width && cleaned.height === orig.height;
+  const edited = await openMaskEditor(orig, sameSize ? cleaned : auto, auto);
+  if (!edited) return;
+  busy(true, "다듬은 그림으로 다시 인식 중…");
+  try {
+    const res = await analyzeCleaned(edited, false);
+    await saveCharacter(res.base, res.rig);
+    await saveCanvas("editsrc", orig); await saveCanvas("cleaned", edited);
+    setCharacter(res.base, res.rig);
+    $("charStatus").textContent = "배경을 다듬어서 다시 인식했어요." + note;
+  } catch (e) { $("charStatus").textContent = "다시 인식 실패: " + e.message; }
+  finally { busy(false); }
 };
 
 $("file").onchange = e => importImage(e.target.files[0]);
@@ -160,8 +240,15 @@ const drop = $("drop");
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); importImage(e.dataTransfer.files[0]); });
+let clearArmed = 0;   // 실수 방지: 3초 안에 한 번 더 누르면 지움
 $("btnClear").onclick = async () => {
-  if (!confirm("캐릭터를 지울까요? 처음의 하얀 박스로 돌아가요.")) return;
+  if (Date.now() - clearArmed > 3000) {
+    clearArmed = Date.now();
+    $("btnClear").textContent = "한 번 더 누르면 지워져요";
+    setTimeout(() => { $("btnClear").textContent = "캐릭터 지우기"; }, 3000);
+    return;
+  }
+  clearArmed = 0; $("btnClear").textContent = "캐릭터 지우기";
   await clearCharacter(); setCharacter(null, null); $("charStatus").textContent = "지웠어요.";
 };
 
@@ -179,8 +266,8 @@ function setCharacter(b, r) {
 function rebuildPuppets() {
   const g = $("gallery"); g.innerHTML = ""; galleryPups = []; previewPup = null; overlay = null;
   if (!base || !rig) { $("rigInfo").textContent = "먼저 '캐릭터'에서 이미지를 넣어주세요."; return; }
-  overlay = E.labelOverlay(base, rig);
   puppet = new E.Puppet(base, rig);
+  overlay = E.labelOverlay(base, rig, puppet.seg);
   for (const k of E.POSE_KEYS) {
     const card = document.createElement("div"); card.className = "pose";
     const c = document.createElement("canvas"); const dpr = devicePixelRatio || 1; c.width = c.height = Math.round(104 * dpr);
@@ -197,8 +284,11 @@ function rebuildPuppets() {
 }
 
 // ── 애니메이션 (보이는 것만 그림) ──
+let lastAnim = 0;   // 설정 창 미리보기는 30fps로 (CPU 절약)
 function animate(now) {
   requestAnimationFrame(animate);
+  if (now - lastAnim < 33) return;
+  lastAnim = now;
   const t = now / 1000, dpr = devicePixelRatio || 1;
   if ($("tab-character").classList.contains("on"))
     for (const { p, c } of galleryPups) p.draw(c.getContext("2d"), c.width / dpr, dpr, now, t, cfg.motion);
@@ -276,14 +366,14 @@ $("btnAuto").onclick = async () => {
     const heur = E.autoDetect(base);
     let res = { rig: heur, used: 0 };
     try { res = await enhanceWithLocalAI(base, heur); } finally { releaseLocalAI(); }
-    rig = res.rig; applyRig();
+    res.rig.cut_off = rig?.cut_off; rig = res.rig; applyRig();
   } catch (e) { $("rigInfo").textContent = "실패: " + e.message; } finally { busy(false); }
 };
 $("btnOnline").onclick = async () => {
   if (!base) return;
-  if (!cfg.api_key) { alert("'온라인 AI' 탭에 OpenRouter API 키를 먼저 넣어주세요."); return; }
+  if (!cfg.api_key) { $("rigInfo").textContent = "'온라인 AI' 탭에 OpenRouter API 키를 먼저 넣어주세요."; return; }
   busy(true, "온라인 AI가 관절을 찾는 중…");
-  try { rig = E.refineRig(base, await E.aiDetect(base, cfg.api_key, cfg.vision_model)); applyRig(); }
+  try { const cut = rig?.cut_off; rig = E.refineRig(base, await E.aiDetect(base, cfg.api_key, cfg.vision_model)); rig.cut_off = cut; applyRig(); }
   catch (e) { $("rigInfo").textContent = "온라인 AI 실패: " + e.message; } finally { busy(false); }
 };
 
@@ -292,14 +382,16 @@ if (tauri) {
   invoke("autostart_get").then(v => { $("autostart").checked = !!v; }).catch(() => {});
   $("autostart").onchange = async e => {
     try { e.target.checked = await invoke("autostart_set", { enabled: e.target.checked }); flashSaved(); }
-    catch (err) { alert("자동 실행 설정 실패: " + err); e.target.checked = !e.target.checked; }
+    catch (err) { e.target.checked = !e.target.checked; $("autostartRow").title = "자동 실행 설정 실패: " + err; }
   };
   invoke("app_info").then(i => { $("ver").textContent = `v${i.version} · 자동 업데이트 켜짐`; }).catch(() => {});
 } else $("autostartRow").style.display = "none";
 
+$("pvReplay").onclick = replayPreview;
+
 // 다른 창에서 설정이 바뀌면 반영
 channel.onmessage = ev => {
-  if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); }
+  if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); syncInputs(); }
   if (ev.data?.type === "offset") { sessionOffset = ev.data.min || 0; updateNow(); }
 };
 channel.postMessage({ type: "offset?" });

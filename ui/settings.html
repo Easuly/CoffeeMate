@@ -12,7 +12,7 @@
   #bubble {
     position: absolute; left: 50%; bottom: calc(var(--S) + 44px); transform: translateX(-50%) translateY(4px) scale(.96);
     width: max-content; max-width: calc(100vw - 12px); padding: 8px 13px; word-break: keep-all; border-radius: 14px; text-align: center; white-space: pre-line;
-    font-size: 13px; font-weight: 650; line-height: 1.38; letter-spacing: -0.2px; color: #222634;
+    font-size: var(--bubbleFont, 13px); font-weight: 650; line-height: 1.38; letter-spacing: -0.2px; color: #222634;
     background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(246,248,253,.86));
     border: 1px solid rgba(255,255,255,.95);
     box-shadow: 0 6px 18px rgba(20,30,60,.18), 0 1px 0 rgba(255,255,255,.9) inset, 0 0 0 1px rgba(20,30,60,.08);
@@ -47,7 +47,7 @@
   #adj button:hover { background: rgba(255,255,255,.28); }
   #adj button:active { transform: scale(.94); }
   #adjTime { padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
-  #adjTime.changed { color: #ffd36b; }
+  #adjTime.changed, #tagText.changed { color: #ffd36b; }
   #tag.adjusting { padding: 4px 6px 7px; }
   #tag.adjusting #tagText { display: none; }
   #tag.adjusting #adj { display: flex; }

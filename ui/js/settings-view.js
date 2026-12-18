@@ -6,6 +6,7 @@ export const SETTINGS_HTML = `
     <button class="nav on" data-tab="character"><i>🖼</i>캐릭터</button>
     <button class="nav" data-tab="rig"><i>🦴</i>부위 인식</button>
     <button class="nav" data-tab="time"><i>⏰</i>근무 시간</button>
+    <button class="nav" data-tab="bubble"><i>💬</i>말풍선</button>
     <button class="nav" data-tab="display"><i>✨</i>표시</button>
     <button class="nav" data-tab="ai"><i>🔑</i>온라인 AI</button>
     <div class="grow"></div>
@@ -24,6 +25,7 @@ export const SETTINGS_HTML = `
           <p>여기로 끌어다 놓거나 버튼을 눌러 고르세요.<br>정면으로 서 있는 그림일수록 잘 인식돼요. (PNG·JPG·WEBP)</p>
           <div class="row">
             <label class="btn primary">이미지 고르기<input type="file" id="file" accept="image/*" hidden></label>
+            <button class="btn" id="btnMask" title="자동으로 지운 배경을 펜으로 고쳐요">🖌 배경 다듬기</button>
             <button class="btn ghost" id="btnClear">캐릭터 지우기</button>
           </div>
           <div class="steps" id="steps">
@@ -89,6 +91,35 @@ export const SETTINGS_HTML = `
         <p class="note">캐릭터 아래 퇴근 태그에 마우스를 올리면 퇴근 시간을 ±10분·±1시간씩 바꿀 수 있어요. 이번에 켜져 있는 동안만 적용되고, 위의 기본 퇴근 시간은 바뀌지 않아요.</p></div>
     </section>
 
+    <!-- 말풍선 -->
+    <section class="tab" id="tab-bubble">
+      <header><h1>말풍선</h1><p>캐릭터 위에 뜨는 말풍선을 언제, 어떻게 보여줄지 정해요.</p></header>
+      <div class="card">
+        <label class="sw big"><input type="checkbox" data-cfg="bubble_enabled"><span></span><b>말풍선 표시</b> <small>끄면 말풍선을 띄우지 않아요 (처음 안내·업데이트 알림은 예외)</small></label>
+      </div>
+      <div class="card bubblePreviewCard">
+        <div class="bubblePreview"><div class="pvBubble" id="pvBubble">퇴근까지 2시간 13분<br>커피 수혈 중</div></div>
+        <button class="btn ghost" id="pvReplay">▶ 다시 보기</button>
+      </div>
+      <div class="card">
+        <h3>언제 보일까요</h3>
+        <label class="sw"><input type="checkbox" data-cfg="bubble_always"><span></span>항상 보이기</label>
+        <label class="sw"><input type="checkbox" data-cfg="bubble_on_hover"><span></span>캐릭터에 마우스를 올리면 보이기</label>
+        <label class="sw"><input type="checkbox" data-cfg="bubble_on_pose"><span></span>포즈가 바뀔 때 한마디</label>
+        <label class="sw"><input type="checkbox" data-cfg="bubble_show_time"><span></span>말풍선에 퇴근까지 남은 시간 보이기 <small>꺼도 캐릭터 아래 태그에는 계속 보여요</small></label>
+      </div>
+      <div class="card form">
+        <label class="full">보여주는 시간 <b id="bubSecVal"></b><input type="range" min="2" max="20" step="1" data-cfg="bubble_seconds"></label>
+        <label class="full">글자 크기 <b id="bubFontVal"></b><input type="range" min="11" max="18" step="1" data-cfg="bubble_font"></label>
+        <label>글씨체<select data-cfg="bubble_family" id="bubFamily"></select></label>
+        <label>나오는 방식<select data-cfg="bubble_anim" id="bubAnim"></select></label>
+      </div>
+      <div class="card">
+        <h3>포즈별 한마디 <small>한 줄에 하나씩 · 비워 두면 기본 문구</small></h3>
+        <div class="comments" id="comments"></div>
+      </div>
+    </section>
+
     <!-- 표시 -->
     <section class="tab" id="tab-display">
       <header><h1>표시</h1><p>캐릭터 크기, 움직임, 말풍선 같은 화면 설정이에요.</p></header>
@@ -99,7 +130,6 @@ export const SETTINGS_HTML = `
       </div>
       <div class="card">
         <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>잔잔하게 움직이기 <small>숨쉬기·타자·커피 한 모금 같은 작은 동작</small></label>
-        <label class="sw"><input type="checkbox" data-cfg="bubble_always"><span></span>말풍선 항상 표시 <small>끄면 마우스를 올리거나 포즈가 바뀔 때만</small></label>
         <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>
         <label class="sw"><input type="checkbox" data-cfg="locked"><span></span>위치 잠금 <small>드래그로 안 움직이게</small></label>
         <label class="sw" id="autostartRow"><input type="checkbox" id="autostart"><span></span>Windows 시작할 때 자동 실행</label>
@@ -115,9 +145,31 @@ export const SETTINGS_HTML = `
         <label class="full">관절 인식 모델<input type="text" data-cfg="vision_model"></label>
         <label class="full">다시 그리기 모델 <small>(이미지를 만들 수 있는 모델)</small><input type="text" data-cfg="image_model"></label>
       </div>
+      <p class="status" id="aiHint"></p>
       <div class="card"><p class="note">· <b>리깅용으로 다시 그리기</b>: 같은 캐릭터를 정면·A자 자세로 새로 그려요 (이미지 1장 요금).<br>· '부위 인식' 탭의 <b>온라인 AI</b> 버튼: 관절 위치만 찾아요 (요청 1번).<br>· 로컬 AI가 잘 못 잡는 독특한 캐릭터에 써보세요.<br>· 키는 이 PC에만 저장돼요.</p></div>
     </section>
   </main>
+</div>
+<div class="modal" id="maskModal" hidden>
+  <div class="modalCard wide">
+    <div class="maskHead">
+      <div><h2>배경 다듬기</h2><p class="note">잘못 지워진 곳은 <b>살리기</b>, 남은 배경은 <b>지우기</b>로 칠하세요. 흐리게 보이는 곳이 지워진 부분이에요.</p></div>
+    </div>
+    <div class="maskTools">
+      <button class="btn tool" id="penKeep">🖌 살리기</button>
+      <button class="btn tool" id="penErase">🧽 지우기</button>
+      <label class="penSize">크기 <input type="range" id="penSize" min="4" max="120" step="2"><b id="penSizeVal"></b></label>
+      <div class="grow"></div>
+      <button class="btn ghost" id="penUndo" title="Ctrl+Z">↶ 되돌리기</button>
+      <button class="btn ghost" id="penReset">자동 결과로</button>
+    </div>
+    <div class="maskWrap"><canvas id="maskCv"></canvas><div class="maskCursor" id="maskCursor"></div></div>
+    <div class="row end">
+      <span class="note grow">단축키: Ctrl+Z 되돌리기 · [ ] 펜 크기</span>
+      <button class="btn ghost" id="maskCancel">취소</button>
+      <button class="btn primary" id="maskApply">적용하고 다시 인식</button>
+    </div>
+  </div>
 </div>
 <div class="modal" id="redrawModal" hidden>
   <div class="modalCard">

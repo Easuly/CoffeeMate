@@ -2,6 +2,8 @@
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
 import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke } from "./store.js";
 import { workStatus as baseStatus, COMMENTS, pickPose, pick, todayEnd, fmtOffset } from "./status.js";
+import { applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
+document.head.appendChild(Object.assign(document.createElement("style"), { textContent: BUBBLE_ANIM_CSS }));
 
 const ONBOARD = "우클릭해서 설정에서 원하는 캐릭터를\n넣고 설정을 해주세요";
 const BUBBLE_ROOM = 92, TAG_ROOM = 40;
@@ -12,11 +14,11 @@ let cfg = loadConfig();
 let puppet = null, ctx = cv.getContext("2d");
 let state = null, bubbleUntil = 0, comment = "", hover = false;
 let poseTimer = null, dirty = true, lastDraw = 0;
-let updatingText = "";
+let updatingText = "";   // 업데이트 중이면 말풍선을 이 문구로 고정
 // 퇴근 시간 조정: 이번 실행 동안만 (설정에 저장하지 않음)
 let sessionOffset = 0;
 const withOffset = () => ({ ...cfg, _offset: sessionOffset });
-const workStatus = c => baseStatus({ ...c, _offset: sessionOffset });   // 업데이트 중이면 말풍선을 이 문구로 고정
+const workStatus = c => baseStatus({ ...c, _offset: sessionOffset });
 
 // ── 창 크기/배치 ──
 function layout() {
@@ -26,6 +28,7 @@ function layout() {
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(S * dpr); cv.height = Math.round(S * dpr);
   root.style.opacity = cfg.opacity;
+  applyBubbleStyle(bubble, cfg);
   const w = currentWindow();
   if (w && tauri.dpi) {
     w.setSize(new tauri.dpi.LogicalSize(W, H)).catch(() => {});
@@ -36,7 +39,16 @@ function layout() {
 
 async function placeFirstTime() {
   const w = currentWindow();
-  if (!w || localStorage.getItem("deskmate.placed")) return;
+  if (!w) return;
+  // 저장된 위치가 화면 밖(모니터 분리 등)이면 다시 오른쪽 아래로
+  if (localStorage.getItem("deskmate.placed")) {
+    try {
+      const [pos, mons] = await Promise.all([w.outerPosition(), tauri.window.availableMonitors()]);
+      const inside = mons.some(m => pos.x >= m.position.x - 50 && pos.y >= m.position.y - 50 &&
+        pos.x < m.position.x + m.size.width - 50 && pos.y < m.position.y + m.size.height - 50);
+      if (inside || !mons.length) return;
+    } catch { return; }
+  }
   try {
     const mon = await tauri.window.currentMonitor();
     if (mon) {
@@ -59,10 +71,14 @@ async function loadPuppet() {
   dirty = true;
 }
 
+/** 포즈별 한마디 (설정에서 직접 쓴 문구가 있으면 그것) */
+const commentFor = key => { const own = cfg.comments?.[key]; return pick(own && own.length ? own : COMMENTS[key] || [""]); };
+const bubbleSec = () => Math.max(2, Number(cfg.bubble_seconds) || 6);
+
 function setPose(key, announce = true, instant = false) {
   if (!puppet) return;
   puppet.setPose(key, performance.now(), instant);
-  if (announce) showBubble(pick(COMMENTS[key] || [""]), 6);
+  if (announce && cfg.bubble_on_pose !== false) showBubble(commentFor(key), bubbleSec());
   dirty = true;
 }
 function nextPose(announce = true, instant = false) {
@@ -92,15 +108,21 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
-  tagText.textContent = st.tag + (sessionOffset ? " ·" : "");
+  tagText.textContent = st.tag;
+  tagText.classList.toggle("changed", !!sessionOffset);   // 시간을 바꾼 동안엔 노란 글씨
   $("adjTime").textContent = todayEnd(withOffset());
   $("adjTime").classList.toggle("changed", !!sessionOffset);
   tag.classList.toggle("hot", st.state === "done" || st.state === "almost");
   barFill.parentElement.style.display = st.progress === null || ["done", "off", "before"].includes(st.state) ? "none" : "";
   barFill.style.width = `${Math.round((st.progress || 0) * 100)}%`;
-  const showing = cfg.bubble_always || hover || Date.now() < bubbleUntil;
-  let text = st.bubble;
-  if (comment && Date.now() < bubbleUntil && !["done", "off"].includes(st.state)) text = `${comment}\n${st.bubble.split("\n").pop()}`;
+  const showing = cfg.bubble_enabled !== false &&
+    (cfg.bubble_always || (hover && cfg.bubble_on_hover !== false) || Date.now() < bubbleUntil);
+  const showTime = cfg.bubble_show_time !== false;
+  // 시간 끄기: 상태 문구에서 '…까지 …' 줄을 빼고, 남는 게 없으면 지금 포즈 한마디
+  const statusLines = showTime ? st.bubble : st.bubble.split("\n").filter(l => !l.includes("까지")).join("\n");
+  let text = statusLines || commentFor(puppet.pose);
+  if (comment && Date.now() < bubbleUntil && !["done", "off"].includes(st.state))
+    text = showTime ? `${comment}\n${st.bubble.split("\n").pop()}` : comment;
   bubble.textContent = text;
   bubble.classList.toggle("show", !!showing);
 }
@@ -112,8 +134,6 @@ function setOffset(min) {
 }
 
 // ── 오늘 퇴근 시간 조절 (태그에 마우스를 올리면) ──
-tag.addEventListener("mouseenter", () => { if (puppet) { tag.classList.add("adjusting"); refreshText(); } });
-tag.addEventListener("mouseleave", () => tag.classList.remove("adjusting"));
 for (const b of document.querySelectorAll("#adj button")) {
   b.addEventListener("mousedown", e => e.stopPropagation());   // 드래그·한마디로 처리하지 않게
   b.addEventListener("mouseup", e => e.stopPropagation());
@@ -130,6 +150,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (!puppet) return;
   const moving = cfg.motion || puppet.transitioning(now);
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(cfg.size * dpr)) { cv.width = cv.height = Math.round(cfg.size * dpr); dirty = true; }
   if (!moving && !dirty) return;
   if (now - lastDraw < 33) return;
   lastDraw = now; dirty = false;
@@ -147,13 +169,57 @@ window.addEventListener("mousemove", e => {
   }
 });
 window.addEventListener("mouseup", e => {
-  if (e.button === 0 && down && !down.moved && puppet) showBubble(pick(COMMENTS[puppet.pose] || [""]), 5);
+  if (e.button === 0 && down && !down.moved && puppet && zone === "char") showBubble(commentFor(puppet.pose), bubbleSec());
   down = null;
 });
-window.addEventListener("dblclick", () => nextPose(true));
-root.addEventListener("mouseenter", () => { hover = true; refreshText(); });
-root.addEventListener("mouseleave", () => { hover = false; refreshText(); });
-window.addEventListener("contextmenu", e => { e.preventDefault(); showMenu(e); });
+window.addEventListener("dblclick", () => { if (zone === "char") nextPose(true); });
+
+// ── 반응 범위: 캐릭터 그림·태그·말풍선 위에서만 (빈 곳은 클릭이 뒤 창으로 통과) ──
+let hit = false, ignoring = false;
+function hitTest(x, y) {   // 창 안 CSS 좌표 → 반응 구역 이름 또는 ""
+  if (!puppet) return pointIn($("stage"), x, y) || pointIn(bubble, x, y) ? "char" : "";
+  if (pointIn(tag, x, y)) return "tag";
+  if (bubble.classList.contains("show") && pointIn(bubble, x, y)) return "bubble";
+  const r = cv.getBoundingClientRect();
+  if (x < r.left || y < r.top || x >= r.right || y >= r.bottom) return "";
+  const dpr = cv.width / r.width, px = Math.floor((x - r.left) * dpr), py = Math.floor((y - r.top) * dpr);
+  // 손가락 끝 정도 여유: 주변 몇 픽셀 중 하나라도 그림이면 캐릭터 위로 봄
+  const pad = Math.round(4 * dpr);
+  const d = ctx.getImageData(Math.max(0, px - pad), Math.max(0, py - pad), pad * 2 + 1, pad * 2 + 1).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 24) return "char";
+  return "";
+}
+function pointIn(el, x, y) { const r = el.getBoundingClientRect(); return r.width > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+let zone = "";   // "char" | "tag" | "bubble" | ""
+function setHit(v, z = "") {
+  if (v === hit && z === zone) return;
+  hit = v; zone = v ? z : "";
+  hover = zone === "char" || zone === "bubble";   // 태그 위에서는 말풍선을 띄우지 않음
+  if (zone === "tag" && puppet) tag.classList.add("adjusting"); else tag.classList.remove("adjusting");
+  refreshText();
+}
+if (tauri) {
+  // 창이 클릭을 무시하는 동안엔 마우스 이벤트가 안 오므로, 커서 위치를 직접 확인
+  const win = currentWindow();
+  const poll = async () => {
+    try {
+      const [cur, pos, sf] = await Promise.all([tauri.window.cursorPosition(), win.outerPosition(), win.scaleFactor()]);
+      const x = (cur.x - pos.x) / sf, y = (cur.y - pos.y) / sf;
+      const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+      const z = inside && !updatingText ? hitTest(x, y) : (updatingText && inside ? "char" : "");
+      const dragging = down && down.moved;
+      setHit(!!z || !!dragging, z || (dragging ? zone : ""));
+      const ignore = !(z || dragging || down);
+      if (ignore !== ignoring) { ignoring = ignore; win.setIgnoreCursorEvents(ignore).catch(() => {}); }
+    } catch { /* 다음 번에 다시 */ }
+    setTimeout(poll, hit ? 60 : 90);
+  };
+  poll();
+} else {
+  addEventListener("mousemove", e => { const z = hitTest(e.clientX, e.clientY); setHit(!!z, z); });
+  root.addEventListener("mouseleave", () => setHit(false));
+}
+window.addEventListener("contextmenu", e => { e.preventDefault(); if (hit || !puppet) showMenu(e); });
 
 function openSettings() {
   if (tauri) invoke("open_settings");

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::window::{Color, Effect, EffectsBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_window_state::StateFlags;
 
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
@@ -41,7 +42,9 @@ fn run_update(app: &AppHandle) -> String {
                 }
                 Err(e) => {
                     notify_busy(app, false, "");
-                    format!("업데이트 실패: {e}")
+                    let msg = format!("업데이트 실패: {e}");
+                    let _ = app.emit("update-status", msg.clone());
+                    msg
                 }
             }
         }
@@ -65,7 +68,6 @@ fn app_info() -> serde_json::Value {
 async fn check_update(app: AppHandle) -> String {
     tauri::async_runtime::spawn_blocking(move || run_update(&app)).await.unwrap_or_else(|e| e.to_string())
 }
-use tauri_plugin_window_state::StateFlags;
 
 /// 설정 창 만들기/앞으로 가져오기 (메인 스레드가 아닌 곳에서 불러야 Windows에서 멈추지 않음)
 fn show_settings(app: &AppHandle) -> Result<(), String> {

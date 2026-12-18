@@ -52,6 +52,14 @@ export function imageToCanvas(img, maxSide = 1536) {
   return c;
 }
 const ctx2d = c => c.getContext("2d", { willReadFrequently: true });
+/** 작은 이미지는 얇은 선이 처리 중 깎이지 않게 먼저 키움 */
+export function ensureMinSize(c, min = 768) {
+  const m = Math.max(c.width, c.height);
+  if (m >= min) return c;
+  const s = min / m, out = makeCanvas(Math.round(c.width * s), Math.round(c.height * s));
+  const g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, out.width, out.height);
+  return out;
+}
 // 주의: getContext 옵션은 처음 호출 때만 적용되므로 엔진이 만든 캔버스는 처음부터 ctx2d로 엶
 const median = arr => { const s = Float64Array.from(arr).sort(); return s.length ? s[s.length >> 1] : 0; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -90,18 +98,46 @@ export function removeBackground(src, tol = 40) {
     const cl = borderClusters(border.map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]));
     const maxd = (i) => { let best = 1e9; for (const c of cl) best = Math.min(best, Math.max(Math.abs(d[i * 4] - c[0]), Math.abs(d[i * 4 + 1] - c[1]), Math.abs(d[i * 4 + 2] - c[2]))); return best; };
     const step3 = (i, j) => Math.max(Math.abs(d[i * 4] - d[j * 4]), Math.abs(d[i * 4 + 1] - d[j * 4 + 1]), Math.abs(d[i * 4 + 2] - d[j * 4 + 2]));
-    const isBg = new Uint8Array(n), q = new Int32Array(n);
-    let qh = 0, qt = 0;
-    const seed = i => { if (!isBg[i] && maxd(i) <= tol) { isBg[i] = 1; q[qt++] = i; } };
-    for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
-    for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
-    const grow = (i, j) => { if (!isBg[j] && step3(i, j) <= 14 && maxd(j) <= tol * 2.2) { isBg[j] = 1; q[qt++] = j; } };
-    while (qh < qt) {
-      const i = q[qh++], x = i % w, y = (i / w) | 0;
-      if (x > 0) grow(i, i - 1);
-      if (x < w - 1) grow(i, i + 1);
-      if (y > 0) grow(i, i - w);
-      if (y < h - 1) grow(i, i + w);
+    const fill = (blocked) => {
+      const isBg = new Uint8Array(n), q = new Int32Array(n);
+      let qh = 0, qt = 0;
+      const seed = i => { if (!isBg[i] && !(blocked && blocked[i]) && maxd(i) <= tol) { isBg[i] = 1; q[qt++] = i; } };
+      for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+      for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+      const grow = (i, j) => { if (!isBg[j] && !(blocked && blocked[j]) && step3(i, j) <= 14 && maxd(j) <= tol * 2.2) { isBg[j] = 1; q[qt++] = j; } };
+      while (qh < qt) {
+        const i = q[qh++], x = i % w, y = (i / w) | 0;
+        if (x > 0) grow(i, i - 1);
+        if (x < w - 1) grow(i, i + 1);
+        if (y > 0) grow(i, i - w);
+        if (y < h - 1) grow(i, i + w);
+      }
+      return isBg;
+    };
+    let isBg = fill(null);
+    // 선 그림 판단: 남은 부분이 자기 영역(bbox)에 비해 듬성듬성하면 선으로만 그린 그림
+    let x0 = w, y0 = h, x1 = -1, y1 = -1, fg = 0;
+    for (let i = 0; i < n; i++) if (!isBg[i]) { fg++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const boxArea = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
+    if (x1 >= 0 && fg / boxArea < 0.35) {
+      // 선을 r만큼 두껍게 한 벽을 세워 틈(최대 2r)을 막고 다시 채움 → 선 안쪽은 캐릭터로 남음
+      const r = Math.max(4, Math.round(Math.max(w, h) * 0.025));
+      const wall = new Uint8Array(n);
+      for (let i = 0; i < n; i++) if (!isBg[i]) wall[i] = 1;
+      const tmp = new Uint8Array(n);
+      for (let y = 0; y < h; y++) { let run = -1e9; for (let x = 0; x < w; x++) { if (wall[y * w + x]) run = x; tmp[y * w + x] = x - run <= r ? 1 : 0; } run = 1e9; for (let x = w - 1; x >= 0; x--) { if (wall[y * w + x]) run = x; if (run - x <= r) tmp[y * w + x] = 1; } }
+      const thick = new Uint8Array(n);
+      for (let x = 0; x < w; x++) { let run = -1e9; for (let y = 0; y < h; y++) { if (tmp[y * w + x]) run = y; thick[y * w + x] = y - run <= r ? 1 : 0; } run = 1e9; for (let y = h - 1; y >= 0; y--) { if (tmp[y * w + x]) run = y; if (run - y <= r) thick[y * w + x] = 1; } }
+      const closed = fill(thick);
+      // 두꺼운 벽 때문에 못 지운 선 바깥 테두리(바깥 배경에서 r 이내)는 배경으로 되돌림
+      // ※ 원래 결과(closed)만 기준으로 따로 계산해야 안쪽으로 연쇄해서 번지지 않음
+      const nearOut = new Uint8Array(n);
+      for (let y = 0; y < h; y++) { let run = -1e9; for (let x = 0; x < w; x++) { if (closed[y * w + x]) run = x; nearOut[y * w + x] = x - run <= r ? 1 : 0; } run = 1e9; for (let x = w - 1; x >= 0; x--) { if (closed[y * w + x]) run = x; if (run - x <= r) nearOut[y * w + x] = 1; } }
+      const nearOut2 = new Uint8Array(n);
+      for (let x = 0; x < w; x++) { let run = -1e9; for (let y = 0; y < h; y++) { if (nearOut[y * w + x]) run = y; nearOut2[y * w + x] = y - run <= r ? 1 : 0; } run = 1e9; for (let y = h - 1; y >= 0; y--) { if (nearOut[y * w + x]) run = y; if (run - y <= r) nearOut2[y * w + x] = 1; } }
+      const result = new Uint8Array(n);
+      for (let i = 0; i < n; i++) result[i] = closed[i] || (isBg[i] && nearOut2[i]) ? 1 : 0;
+      isBg = result;
     }
     A = new Uint8Array(n); for (let i = 0; i < n; i++) A[i] = isBg[i] ? 0 : d[i * 4 + 3];
   }
@@ -310,6 +346,22 @@ export function autoDetect(base) {
   const lsh = [sl + tl / 2, shY], rsh = [sr - tr / 2, shY];
   const elbow = (s, h, out) => { const L = Math.hypot(h[0] - s[0], h[1] - s[1]); return [(s[0] + h[0]) / 2 + out * 0.06 * L, (s[1] + h[1]) / 2]; };
   const hasArms = armsLikely(P, neck, hipY, lh, rh, cx, armW);
+  const headOnly = best > 0.88 && !hasLegs && !hasArms && (B - T) / Math.max(1, (() => { let a = W, b = 0; for (let y = T; y <= B; y++) { const r = rowXs(P, y); if (r.length) { a = Math.min(a, r[0]); b = Math.max(b, r[r.length - 1]); } } return b - a; })()) < 1.4;
+  if (headOnly) {
+    // 몸이 없는 얼굴 그림: 목을 맨 아래에 두어 전체가 머리처럼 움직이게
+    let sx = 0, sy = 0, sn = 0;
+    for (let y = T; y <= B; y++) for (const x of rowXs(P, y)) { sx += x; sy += y; sn++; }
+    const c0 = [sx / sn, sy / sn], bottom = B + 2;
+    const J0 = { head: c0, neck: [c0[0], bottom], pelvis: [c0[0], bottom + 4] };
+    for (const s of ["l", "r"]) {
+      const dx = s === "l" ? -0.3 * H : 0.3 * H;
+      J0[`${s}_shoulder`] = [c0[0] + dx * 0.6, bottom + 1]; J0[`${s}_elbow`] = [c0[0] + dx * 0.8, bottom + 2]; J0[`${s}_hand`] = [c0[0] + dx, bottom + 3];
+      J0[`${s}_hip`] = [c0[0] + dx * 0.3, bottom + 4]; J0[`${s}_knee`] = [c0[0] + dx * 0.3, bottom + 5]; J0[`${s}_foot`] = [c0[0] + dx * 0.3, bottom + 6];
+    }
+    const joints = {};
+    for (const k of JOINTS) joints[k] = [Math.round(J0[k][0] * 10) / 10, Math.round(J0[k][1] * 10) / 10];
+    return { joints, has_arms: false, has_legs: false, head_only: true, source: "auto" };
+  }
   const J = {
     head, neck: [Math.abs(head[0] - cx) < 0.15 * H ? cx : head[0], neck], pelvis: [cx, hipY - 0.02 * H],
     l_shoulder: lsh, l_elbow: elbow(lsh, lh, -1), l_hand: lh,
@@ -364,6 +416,7 @@ export function assessRig(base, rig, { cutOff = false } = {}) {
   const H = bb[3] - bb[1], Wd = bb[2] - bb[0];
   let score = 100;
   const opaque = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[y * P.W + x]; };
+  if (rig.head_only) { score -= 25; issues.push("얼굴(머리)만 있는 그림이에요 — 다시 그리기로 몸을 만들 수 있어요"); }
   if (rig.has_arms === false) { score -= 30; issues.push("팔을 찾지 못했어요"); }
   else {
     // 아랫팔에서 몸 쪽으로 조금 떨어진 곳이 비어 있으면 팔이 몸에서 떨어진 것
@@ -407,14 +460,14 @@ export async function aiRedraw(ref, apiKey, model) {
   if (!apiKey) throw new Error("OpenRouter API 키가 비어 있어요");
   const c = makeCanvas(ref.width, ref.height), g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(ref, 0, 0);
-  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const r = await fetchWithTimeout("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "CoffeeMate" },
     body: JSON.stringify({
       model, modalities: ["image", "text"], image_config: { aspect_ratio: "1:1" },
       messages: [{ role: "user", content: [{ type: "text", text: REDRAW_PROMPT }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }] }],
     }),
-  });
+  }, 150000);
   const data = await r.json().catch(() => ({}));
   if (data.error) throw new Error("API 오류: " + (data.error.message || JSON.stringify(data.error)));
   const url = extractImageUrl(data);
@@ -426,6 +479,7 @@ export async function aiRedraw(ref, apiKey, model) {
 // ① 실루엣 밖 점은 가장 가까운 캐릭터 픽셀로 ② 팔꿈치·손·무릎·발은 팔다리 단면 가운데로
 // ③ 왼쪽/오른쪽이 뒤바뀌면 교환 ④ 어깨는 목 아래, 엉덩이는 어깨 아래, 발은 가장 아래
 export function refineRig(base, rig) {
+  if (rig.head_only) return rig;
   const P = pixels(base), J = {};
   for (const k of JOINTS) J[k] = [...rig.joints[k]];
   const opaque = (x, y) => x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[Math.round(y) * P.W + Math.round(x)];
@@ -490,18 +544,27 @@ export function parseAiJoints(text) {
   return { joints, has_arms: obj.has_arms !== false, has_legs: obj.has_legs !== false, source: "ai" };
 }
 
+/** 오래 걸리면 멈추지 않도록 시간 제한이 있는 fetch */
+async function fetchWithTimeout(url, opts, ms) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ac.signal }); }
+  catch (e) { throw new Error(e.name === "AbortError" ? `응답이 ${Math.round(ms / 1000)}초 안에 오지 않았어요` : `연결 실패: ${e.message}`); }
+  finally { clearTimeout(t); }
+}
+
 export async function aiDetect(base, apiKey, model) {
   if (!apiKey) throw new Error("OpenRouter API 키가 비어 있어요");
   const c = makeCanvas(CANVAS, CANVAS), g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, CANVAS, CANVAS); g.drawImage(base, 0, 0);
-  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const r = await fetchWithTimeout("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "CoffeeMate" },
     body: JSON.stringify({
       model, temperature: 0,
       messages: [{ role: "user", content: [{ type: "text", text: AI_PROMPT }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }] }],
     }),
-  });
+  }, 90000);
   const data = await r.json().catch(() => ({}));
   if (data.error) throw new Error("API 오류: " + (data.error.message || JSON.stringify(data.error)));
   let content = data?.choices?.[0]?.message?.content;

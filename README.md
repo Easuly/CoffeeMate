@@ -31,6 +31,12 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (4)
+
+- New speech bubble tab (on/off, timing, font, appearance, your own lines).
+- Click-through outside the character; hovering the countdown tag only shows the time controls.
+- Background touch-up pen, better line-drawing and face-only handling.
+
 ### 0.4.x - 2026-12-18 (3)
 
 - Hover the countdown tag to move the leave time by ±10 minutes or ±1 hour, only while the app is running.
@@ -103,6 +109,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 | 부위 나누기 | 위치와 색을 함께 보고 머리·몸통·팔·다리를 나눕니다 |
 
 어긋난 곳은 설정의 **부위 인식**에서 점을 끌어 고칩니다.
+배경이 잘못 지워졌으면 **🖌 배경 다듬기**에서 살리기·지우기 펜으로 고칩니다.
 
 이미지를 넣으면 **리깅 적합도**(전신·팔 간격·다리·정면·잘림)를 점수로 보여 줍니다.
 점수가 낮으면 **리깅용으로 다시 그리기**로 같은 캐릭터를 정면·A자 자세로 새로 그리고, 원본과 나란히 비교해서 고릅니다. (온라인 AI 키 필요)
@@ -117,7 +124,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 | 동작 | 결과 |
 |---|---|
-| 드래그 | 위치 이동 (위치 기억) |
+| 드래그 | 위치 이동 (위치 기억) · 캐릭터 밖 빈 곳은 클릭이 뒤 창으로 통과 |
 | 클릭 | 한마디 |
 | 더블클릭 | 포즈 바꾸기 |
 | 우클릭 | 설정, 포즈 고르기, 움직임, 위치 잠금, 업데이트 확인, 종료 |
