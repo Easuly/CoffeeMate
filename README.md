@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-18 (6)
+
+- New mesh engine: the whole character bends and stretches like rubber (ARAP), drawn with WebGL.
+
 ### 0.4.x - 2026-12-18 (5)
 
 - Joints bend by stretching instead of splitting.

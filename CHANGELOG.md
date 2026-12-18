@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (6)
+
+- New mesh deformation engine: the character is covered with a triangle mesh per part, stitched together at the joints, and deformed As-Rigid-As-Possible (ARAP, the approach used by Meta's Animated Drawings) so limbs and the neck bend and stretch smoothly instead of rotating as cut-out pieces. Rendered with WebGL; falls back to the previous renderer when WebGL is unavailable or when "Stretch joints" is turned off in the Parts tab.
+- Click-to-assign also takes the anti-aliased edge pixels around an area, so no stray outline is left behind.
+
 ## 0.4.x - 2026-12-18 (5)
 
 - Joints stretch instead of splitting: the area around each joint is drawn as a mesh that blends from the parent part to the moving part, and the body is drawn a little further under the head, so no gaps open when the character bends.

@@ -82,6 +82,7 @@ export const SETTINGS_HTML = `
             <h3>부위</h3>
             <label class="sw"><input type="checkbox" id="hasArms"><span></span>팔 있음</label>
             <label class="sw"><input type="checkbox" id="hasLegs"><span></span>다리 있음</label>
+            <label class="sw"><input type="checkbox" id="stretchOn"><span></span>관절을 늘려서 움직이기 <small>끄면 부위를 잘라서 돌려요</small></label>
             <label class="sw"><input type="checkbox" id="showParts" checked><span></span>부위 색으로 보기</label>
             <div class="partList" id="partList"></div>
           </div>

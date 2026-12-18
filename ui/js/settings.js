@@ -451,7 +451,7 @@ function wandFill(bx, by) {
   const code = E.BRUSH_CODE[curBrush], R = 6;
   for (let i = 0; i < W * W; i++) {
     if (mark[i]) { paintArr[i] = code; continue; }
-    if (d[i * 4 + 3] < 9 || lum(i) >= 130) continue;
+    if (d[i * 4 + 3] < 9 || (lum(i) >= 150 && d[i * 4 + 3] > 230)) continue;   // 어두운 선이나 가장자리 반투명 픽셀만
     const x = i % W, y = (i / W) | 0;
     let near = false;
     for (let dy = -R; dy <= R && !near; dy++) for (let dx = -R; dx <= R && !near; dx++) {
@@ -551,10 +551,12 @@ function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); drawEditor()
 $("hasArms").onchange = e => { if (rig) { rig.has_arms = e.target.checked; applyRig(); } };
 $("hasLegs").onchange = e => { if (rig) { rig.has_legs = e.target.checked; applyRig(); } };
 $("showParts").onchange = drawEditor;
+$("stretchOn").onchange = e => { if (rig) { rig.stretch = e.target.checked; applyRig(); } };
 // 눈 깜빡임
 function syncEyeUI() {
   const has = !!(rig && rig.face);
   $("blinkOn").checked = has && rig.blink !== false; $("blinkOn").disabled = !has;
+  $("stretchOn").checked = !rig || rig.stretch !== false;
   $("eyeScale").value = rig?.eye_scale || 1; $("eyeScaleVal").textContent = Math.round((rig?.eye_scale || 1) * 100) + "%";
   $("eyeInfo").textContent = !rig ? "" : has ? "파란 점선이 눈꺼풀이 덮는 범위예요. 눈 점(하늘색)을 끌어서 위치를 맞추세요." : "눈을 찾지 못했어요. 깜빡임 없이 움직여요.";
 }

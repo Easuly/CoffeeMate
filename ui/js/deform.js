@@ -1,0 +1,294 @@
+// CoffeeMate 그물 변형 엔진
+// 그림을 삼각형 그물로 덮고, 뼈가 끄는 점들을 따라 "모양을 최대한 지키면서(ARAP)" 늘려 그림.
+// 방식은 Meta Animated Drawings(MIT)의 ARAP 변형을 참고해 단순하게 다시 만든 것.
+// 부위마다 그물을 따로 두고(팔이 몸통에 붙어 있어도 따로 움직이게), 관절에서만 꿰매 붙임.
+
+const CANVAS = 512;
+
+/** 자식 → [부모, 꿰매는 방식] ("all": 맞닿은 경계 전체, "joint": 관절 둘레만) */
+const PARENT = {
+  head: ["torso", "all"], l_ear: ["head", "all"], r_ear: ["head", "all"], tail: ["torso", "all"],
+  l_uarm: ["torso", "joint"], r_uarm: ["torso", "joint"], l_farm: ["l_uarm", "all"], r_farm: ["r_uarm", "all"],
+  l_thigh: ["torso", "joint"], r_thigh: ["torso", "joint"], l_shin: ["l_thigh", "all"], r_shin: ["r_thigh", "all"],
+};
+const ROOT_JOINT = { l_uarm: "l_shoulder", r_uarm: "r_shoulder", l_thigh: "l_hip", r_thigh: "r_hip" };
+const BONE = {
+  l_uarm: ["l_shoulder", "l_elbow"], l_farm: ["l_elbow", "l_hand"], r_uarm: ["r_shoulder", "r_elbow"], r_farm: ["r_elbow", "r_hand"],
+  l_thigh: ["l_hip", "l_knee"], l_shin: ["l_knee", "l_foot"], r_thigh: ["r_hip", "r_knee"], r_shin: ["r_knee", "r_foot"],
+};
+
+function segInfo(x, y, a, b) {
+  const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
+  const t = ((x - a[0]) * vx + (y - a[1]) * vy) / L2, tc = Math.max(0, Math.min(1, t));
+  return { t, d: Math.hypot(x - a[0] - vx * tc, y - a[1] - vy * tc) };
+}
+
+/** 대칭 양의 정부호 행렬(밀집) 촐레스키 분해: A = L·Lᵀ (아래 삼각 L을 제자리에) */
+function cholesky(A, n) {
+  for (let j = 0; j < n; j++) {
+    let s = A[j * n + j];
+    for (let k = 0; k < j; k++) s -= A[j * n + k] * A[j * n + k];
+    if (s <= 1e-12) return false;
+    const d = Math.sqrt(s); A[j * n + j] = d;
+    for (let i = j + 1; i < n; i++) {
+      let v = A[i * n + j];
+      const ri = i * n, rj = j * n;
+      for (let k = 0; k < j; k++) v -= A[ri + k] * A[rj + k];
+      A[i * n + j] = v / d;
+    }
+  }
+  return true;
+}
+function cholSolve(Lm, n, b, x) {
+  for (let i = 0; i < n; i++) { let s = b[i]; const r = i * n; for (let k = 0; k < i; k++) s -= Lm[r + k] * x[k]; x[i] = s / Lm[r + i]; }
+  for (let i = n - 1; i >= 0; i--) { let s = x[i]; for (let k = i + 1; k < n; k++) s -= Lm[k * n + i] * x[k]; x[i] = s / Lm[i * n + i]; }
+}
+
+/**
+ * 그물 만들기. seg: segment() 결과, parts: buildParts() 결과, J: 관절, extra: { headR, pivots }
+ * 반환: 공유 가능한 그물(불변) — 상태(현재 꼭짓점 위치)는 Deformer가 따로 가짐
+ */
+export function buildMesh(seg, parts, J, headR) {
+  const W = CANVAS, masks = seg.masks, names = Object.keys(parts);
+  let area = 0;
+  for (const p of names) { const m = masks[p]; for (let i = 0; i < W * W; i += 4) area += m[i]; }
+  area *= 4;
+  const step = Math.max(6, Math.ceil(Math.sqrt(area / 520)));
+  const G = Math.ceil(W / step) + 1;
+
+  // 1) 부위마다 그림이 걸친 칸 → 삼각형, 꼭짓점 키 = (격자점, 부위)
+  const keyId = new Map(), rest = [], vPart = [];
+  const vid = (gx, gy, pi) => {
+    const k = (pi * G + gy) * G + gx;
+    let id = keyId.get(k);
+    if (id === undefined) { id = rest.length / 2; keyId.set(k, id); rest.push(Math.min(W, gx * step), Math.min(W, gy * step)); vPart.push(pi); }
+    return id;
+  };
+  const tris = {};   // 부위 → [a,b,c,...]
+  names.forEach((p, pi) => {
+    const m = masks[p], list = [];
+    // 픽셀 하나라도 걸친 칸은 모두 (얇은 선이 빠지지 않게, 칸 경계의 픽셀은 이웃 칸도)
+    const cell = new Uint8Array(G * G);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      if (!m[y * W + x]) continue;
+      const cx = Math.floor(x / step), cy = Math.floor(y / step);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= G - 1 || ny >= G - 1) continue;
+        if (x + 1 >= nx * step && x - 1 <= (nx + 1) * step && y + 1 >= ny * step && y - 1 <= (ny + 1) * step) cell[ny * G + nx] = 1;
+      }
+    }
+    for (let gy = 0; gy < G - 1; gy++) for (let gx = 0; gx < G - 1; gx++) {
+      if (!cell[gy * G + gx]) continue;
+      const a = vid(gx, gy, pi), b = vid(gx + 1, gy, pi), c = vid(gx, gy + 1, pi), d = vid(gx + 1, gy + 1, pi);
+      list.push(a, b, c, b, d, c);
+    }
+    tris[p] = list;
+  });
+
+  // 2) 관절 꿰매기: 부모와 같은 격자점에 둘 다 있으면 한 꼭짓점으로 합침
+  const n0 = rest.length / 2, uf = new Int32Array(n0).map((_, i) => i);
+  const find = i => { while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i]; } return i; };
+  names.forEach((p, pi) => {
+    const rel = PARENT[p]; if (!rel) return;
+    const qi = names.indexOf(rel[0]); if (qi < 0) return;
+    let jc = null, jr = 0;
+    if (rel[1] === "joint") { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+      const a = keyId.get((pi * G + gy) * G + gx), b = keyId.get((qi * G + gy) * G + gx);
+      if (a === undefined || b === undefined) continue;
+      if (jc && Math.hypot(gx * step - jc[0], gy * step - jc[1]) > jr) continue;
+      uf[find(a)] = find(b);
+    }
+  });
+  const remap = new Int32Array(n0).fill(-1); let n = 0;
+  for (let i = 0; i < n0; i++) { const r = find(i); if (remap[r] < 0) remap[r] = n++; }
+  const P = new Float64Array(n * 2), owner = new Int16Array(n).fill(-1);
+  for (let i = 0; i < n0; i++) {
+    const r = remap[find(i)];
+    P[r * 2] = rest[i * 2]; P[r * 2 + 1] = rest[i * 2 + 1];
+    if (owner[r] < 0 || names[vPart[i]] === (PARENT[names[owner[r]]] || [])[0]) owner[r] = vPart[i];   // 꿰맨 점은 부모 쪽 소속
+  }
+  const triIdx = {};
+  for (const p of names) triIdx[p] = Uint16Array.from(tris[p].map(i => remap[find(i)]));
+  // 텍스처 좌표용 원래 위치(부위별로 같은 점이라도 위치는 같음)
+  // 3) 이웃(간선)
+  const nb = Array.from({ length: n }, () => new Set());
+  for (const p of names) { const t = triIdx[p]; for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i], t[i + 1], t[i + 2]]; nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); } }
+  const adj = nb.map(s => Int32Array.from(s));
+
+  // 4) 손잡이(뼈가 직접 끄는 점): 부위의 "심" 부분만 고정, 관절 둘레는 자유롭게 늘어나게
+  const handle = new Int16Array(n).fill(-1);   // 끄는 부위 번호
+  const cnt = new Array(names.length).fill(0);
+  const torsoW = Math.max(20, Math.abs(J.r_shoulder[0] - J.l_shoulder[0]) * 0.5);
+  for (let v = 0; v < n; v++) {
+    const pi = owner[v], p = names[pi], x = P[v * 2], y = P[v * 2 + 1];
+    let ok = false;
+    if (BONE[p]) {
+      const s = segInfo(x, y, J[BONE[p][0]], J[BONE[p][1]]), r = seg.radius[p] || 10;
+      ok = s.d <= Math.max(r * 0.75, step * 0.8) && s.t >= (p.includes("uarm") || p.includes("thigh") ? 0.38 : 0.3);
+    } else if (p === "torso") {
+      const s = segInfo(x, y, J.neck, J.pelvis);
+      ok = s.d <= torsoW * 0.9 && s.t >= 0.3;
+    } else if (p === "head") {
+      ok = Math.hypot(x - J.head[0], y - J.head[1]) <= headR * 0.75 && Math.hypot(x - J.neck[0], y - J.neck[1]) >= headR * 0.5;
+    } else {   // 귀·꼬리: 뿌리에서 먼 쪽 절반
+      const pv = seg.pivots?.[p];
+      if (pv) { let far = 0; for (let u = 0; u < n; u++) if (owner[u] === pi) far = Math.max(far, Math.hypot(P[u * 2] - pv[0], P[u * 2 + 1] - pv[1])); ok = Math.hypot(x - pv[0], y - pv[1]) >= far * 0.5; }
+      else ok = true;
+    }
+    if (ok) { handle[v] = pi; cnt[pi]++; }
+  }
+  // 손잡이가 하나도 없는 부위(아주 작음)는 전부 손잡이로
+  for (let v = 0; v < n; v++) if (cnt[owner[v]] === 0) handle[v] = owner[v];
+  // 손잡이 없는 섬(어느 손잡이와도 이어지지 않은 조각)은 자기 부위로 고정해야 계산이 안정됨
+  const seen = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue;
+    const comp = [s]; seen[s] = 1; let has = false;
+    for (let k = 0; k < comp.length; k++) { const v = comp[k]; if (handle[v] >= 0) has = true; for (const u of adj[v]) if (!seen[u]) { seen[u] = 1; comp.push(u); } }
+    if (!has) for (const v of comp) handle[v] = owner[v];
+  }
+
+  // 5) 전역 단계 행렬: 라플라시안 + 손잡이 가중치, 미리 분해
+  const WC = 8;
+  const A = new Float64Array(n * n);
+  for (let v = 0; v < n; v++) { A[v * n + v] = adj[v].length + (handle[v] >= 0 ? WC : 0); for (const u of adj[v]) A[v * n + u] -= 1; }
+  if (!cholesky(A, n)) return null;
+  return { n, P, owner, handle, adj, triIdx, names, L: A, WC, step };
+}
+
+/** 그물 하나의 현재 상태 (미리보기 여러 개는 그물을 공유하고 이것만 따로) */
+export class Deformer {
+  constructor(mesh) {
+    this.m = mesh;
+    this.Q = Float64Array.from(mesh.P);
+    this.T = new Float64Array(mesh.n * 2);
+    this.rot = new Float64Array(mesh.n * 2);
+    this.bx = new Float64Array(mesh.n); this.by = new Float64Array(mesh.n);
+    this.x = new Float64Array(mesh.n); this.y = new Float64Array(mesh.n);
+    this.warm = false;
+  }
+  /** M: 부위 이름 → 2x3 행렬 (기본 좌표 → 기본 좌표). iters: 반복 횟수 */
+  solve(M, iters = 2) {
+    const { n, P, owner, handle, adj, names, L, WC } = this.m, Q = this.Q, T = this.T;
+    // 손잡이 목표 위치(+처음엔 각 점을 자기 부위 행렬로 옮겨서 출발점으로)
+    for (let v = 0; v < n; v++) {
+      const pi = handle[v] >= 0 ? handle[v] : owner[v], m = M[names[pi]];
+      const x = P[v * 2], y = P[v * 2 + 1];
+      T[v * 2] = m[0] * x + m[2] * y + m[4]; T[v * 2 + 1] = m[1] * x + m[3] * y + m[5];
+    }
+    if (!this.warm) { Q.set(T); this.warm = true; }
+    const rc = this.rot, bx = this.bx, by = this.by;
+    for (let it = 0; it < iters; it++) {
+      // 지역 단계: 점마다 가장 잘 맞는 회전
+      for (let v = 0; v < n; v++) {
+        let a = 0, b = 0;
+        const px = P[v * 2], py = P[v * 2 + 1], qx = Q[v * 2], qy = Q[v * 2 + 1];
+        for (const u of adj[v]) {
+          const ex = px - P[u * 2], ey = py - P[u * 2 + 1], fx = qx - Q[u * 2], fy = qy - Q[u * 2 + 1];
+          a += ex * fx + ey * fy; b += ex * fy - ey * fx;
+        }
+        const l = Math.hypot(a, b) || 1;
+        rc[v * 2] = a / l; rc[v * 2 + 1] = b / l;   // cos, sin
+      }
+      // 전역 단계
+      for (let v = 0; v < n; v++) {
+        let sx = 0, sy = 0;
+        const px = P[v * 2], py = P[v * 2 + 1], cv = rc[v * 2], sv = rc[v * 2 + 1];
+        for (const u of adj[v]) {
+          const c = (cv + rc[u * 2]) / 2, s = (sv + rc[u * 2 + 1]) / 2;
+          const ex = px - P[u * 2], ey = py - P[u * 2 + 1];
+          sx += c * ex - s * ey; sy += s * ex + c * ey;
+        }
+        if (handle[v] >= 0) { sx += WC * T[v * 2]; sy += WC * T[v * 2 + 1]; }
+        bx[v] = sx; by[v] = sy;
+      }
+      cholSolve(L, n, bx, this.x); cholSolve(L, n, by, this.y);
+      for (let v = 0; v < n; v++) { Q[v * 2] = this.x[v]; Q[v * 2 + 1] = this.y[v]; }
+    }
+    return Q;
+  }
+}
+
+// ───────────────────────── WebGL 그리기 (모든 퍼펫이 하나를 같이 씀) ─────────────────────────
+let GL = null;
+function initGL() {
+  if (GL !== null) return GL;
+  try {
+    const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(4, 4) : document.createElement("canvas");
+    const gl = c.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    if (!gl) return (GL = false);
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, `
+      attribute vec2 aPos; attribute vec2 aRest;
+      uniform vec2 uSize; uniform vec4 uV; uniform vec2 uVt; uniform vec4 uTex;
+      varying vec2 vUv;
+      void main() {
+        vec2 d = vec2(uV.x * aPos.x + uV.z * aPos.y + uVt.x, uV.y * aPos.x + uV.w * aPos.y + uVt.y);
+        gl_Position = vec4(d.x / uSize.x * 2.0 - 1.0, 1.0 - d.y / uSize.y * 2.0, 0.0, 1.0);
+        vUv = (aRest - uTex.xy) / uTex.zw;
+      }`));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `
+      precision mediump float; uniform sampler2D uImg; varying vec2 vUv;
+      void main() {
+        if (vUv.x < 0.0 || vUv.y < 0.0 || vUv.x > 1.0 || vUv.y > 1.0) { gl_FragColor = vec4(0.0); return; }
+        gl_FragColor = texture2D(uImg, vUv);
+      }`));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return (GL = false);
+    gl.useProgram(prog);
+    const loc = n => gl.getUniformLocation(prog, n);
+    GL = { c, gl, prog, aPos: gl.getAttribLocation(prog, "aPos"), aRest: gl.getAttribLocation(prog, "aRest"),
+      uSize: loc("uSize"), uV: loc("uV"), uVt: loc("uVt"), uTex: loc("uTex"),
+      posBuf: gl.createBuffer(), restBuf: gl.createBuffer(), idxBuf: gl.createBuffer(), tex: new WeakMap() };
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    return GL;
+  } catch (e) { console.warn("WebGL 사용 불가, 기본 그리기로", e); return (GL = false); }
+}
+export const glAvailable = () => !!initGL();
+
+function texFor(G, canvas, dynamic) {
+  const gl = G.gl;
+  let t = G.tex.get(canvas);
+  if (!t) { t = gl.createTexture(); G.tex.set(canvas, t); dynamic = true; gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if (dynamic) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  return t;
+}
+
+/**
+ * 그물을 그려서 ctx에 붙임. order: 그릴 부위 순서, Q: 변형된 꼭짓점, V: 기본좌표→화면(장치 픽셀) 행렬,
+ * tex: 부위 → { canvas, x0, y0, dynamic }, between(p): 부위 하나 그린 뒤 2D로 덧그릴 것(눈꺼풀)
+ */
+export function renderMesh(ctx, mesh, Q, V, order, tex, between) {
+  const G = initGL(); if (!G) return false;
+  const gl = G.gl, W = ctx.canvas.width, H = ctx.canvas.height;
+  if (G.c.width !== W || G.c.height !== H) { G.c.width = W; G.c.height = H; }
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform2f(G.uSize, W, H); gl.uniform4f(G.uV, V[0], V[1], V[2], V[3]); gl.uniform2f(G.uVt, V[4], V[5]);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.posBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Q), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(G.aPos); gl.vertexAttribPointer(G.aPos, 2, gl.FLOAT, false, 0, 0);
+  if (G.lastRest !== mesh) { gl.bindBuffer(gl.ARRAY_BUFFER, G.restBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.P), gl.STATIC_DRAW); G.lastRest = mesh; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.restBuf);
+  gl.enableVertexAttribArray(G.aRest); gl.vertexAttribPointer(G.aRest, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, G.idxBuf);
+  // 눈꺼풀처럼 중간에 2D로 그릴 게 있으면 거기서 끊어서 붙임
+  const flush = () => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(G.c, 0, 0); ctx.restore(); gl.clear(gl.COLOR_BUFFER_BIT); };
+  for (const p of order) {
+    const idx = mesh.triIdx[p], t = tex[p];
+    if (!idx || !idx.length || !t) continue;
+    texFor(G, t.canvas, t.dynamic);
+    gl.uniform4f(G.uTex, t.x0, t.y0, t.canvas.width, t.canvas.height);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.DYNAMIC_DRAW);
+    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+    if (between && between(p, false)) { flush(); between(p, true); }
+  }
+  flush();
+  return true;
+}

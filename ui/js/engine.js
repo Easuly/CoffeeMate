@@ -1,3 +1,4 @@
+import { buildMesh, Deformer, renderMesh, glAvailable } from "./deform.js";
 // CoffeeMate 엔진: 배경 제거 → 부위 인식(관절) → 부위 분할 → 실시간 관절 애니메이션
 export const CANVAS = 512;
 export const VIEW = 620;
@@ -987,7 +988,19 @@ export class Puppet {
     this.fromLayout = this.layout;
     // 눈: 저장된 값이 없으면(예전 캐릭터) 그 자리에서 찾음
     this.face = rig.face !== undefined ? rig.face : detectFace(base, this.seg);
+    this.shared = {};
     this.initReact();
+  }
+
+  /** 그물(모든 복제본이 공유). stretch=false거나 WebGL이 없으면 null */
+  getMesh() {
+    if (this.rig.stretch === false || !glAvailable()) return null;
+    const S = this.shared || (this.shared = {});
+    if (S.mesh === undefined) {
+      try { S.mesh = buildMesh(this.seg, this.parts, this.rig.joints, this.headR); }
+      catch (e) { console.warn("그물 만들기 실패, 조각 방식으로", e); S.mesh = null; }
+    }
+    return S.mesh;
   }
 
   initReact() {
@@ -1002,6 +1015,7 @@ export class Puppet {
     const p = Object.create(Puppet.prototype);
     Object.assign(p, this);
     p.initReact();   // 반응·깜빡임 상태는 따로
+    p.deformer = null; p.iters = 1;   // 미리보기는 가볍게
     return p;
   }
 
@@ -1156,12 +1170,29 @@ export class Puppet {
     drawBackProps(ctx, prop, info);
     ctx.imageSmoothingQuality = "high";
     this.lastFrame = { V, M, dpr };
+    const tex = {};
     for (const p of DRAW_ORDER) {
       const P = this.parts[p]; if (!P) continue;
       const effs = this.effects.filter(e => e.part === p && (Math.abs(e.off[0]) + Math.abs(e.off[1]) + Math.abs(e.sq) * e.R > 0.3));
-      let img = P.canvas, ox = P.x0, oy = P.y0;
-      if (effs.length) { const wp = warpPart(this.warpCache[p] || (this.warpCache[p] = {}), P, effs); img = wp.canvas; ox -= wp.pad; oy -= wp.pad; }
-      this.drawStretched(ctx, p, img, ox, oy, mul(V, M[p]), V, M);
+      if (effs.length) { const wp = warpPart(this.warpCache[p] || (this.warpCache[p] = {}), P, effs); tex[p] = { canvas: wp.canvas, x0: P.x0 - wp.pad, y0: P.y0 - wp.pad, dynamic: true }; }
+      else tex[p] = { canvas: P.canvas, x0: P.x0, y0: P.y0 };
+    }
+    // 그물 변형(늘어나는 방식)으로 그리기, 안 되면 조각 방식으로
+    const mesh = this.getMesh();
+    let drawn = false;
+    if (mesh) {
+      if (!this.deformer) this.deformer = new Deformer(mesh);
+      const Q = this.deformer.solve(M, this.iters || 2);
+      const hasLids = !!this.face && this.rig.blink !== false;
+      drawn = renderMesh(ctx, mesh, Q, V, DRAW_ORDER, tex, (p, go) => {
+        if (p !== "head" || !hasLids) return false;
+        if (go) this.drawLids(ctx, mul(V, M.head), now, t, motion);
+        return true;
+      });
+    }
+    if (!drawn) for (const p of DRAW_ORDER) {
+      const T = tex[p]; if (!T) continue;
+      this.drawStretched(ctx, p, T.canvas, T.x0, T.y0, mul(V, M[p]), V, M);
       if (p === "head") this.drawLids(ctx, mul(V, M.head), now, t, motion);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
