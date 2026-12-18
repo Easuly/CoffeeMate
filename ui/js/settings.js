@@ -129,6 +129,8 @@ async function analyzeCleaned(cleaned, show = true) {
   // 눈을 찾았으면 그걸 기준으로 목·머리 위치를 바로잡음 (머리 큰 캐릭터)
   const regions = E.flatRegions(b);   // 색 면 분석은 한 번만
   if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face, regions)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
+  // 자동 인식이 '얼굴만'이라고 해도 몸의 흔적(높은 눈, 두 발)이 있으면 몸이 있는 캐릭터
+  if (result.rig.head_only && E.hasBodySigns(b, result.rig.face)) { result.rig.head_only = false; }
   if (E.isHeadOnly(b, result.rig.face, regions)) {
     result.rig.head_only = true; result.rig.has_arms = false; result.rig.has_legs = false;
     if (!result.rig.face) { result.rig.face = E.detectFace(b, E.segment(b, result.rig)); result.rig.blink = !!result.rig.face; }
@@ -185,7 +187,8 @@ function drawFit(canvas, b) {
 }
 let candidate = null;
 /** 로컬로 할 수 있는 다시 그리기인지: 얼굴만 있거나 팔다리가 하나도 없는 그림 */
-const needsBody = () => rig && base && (rig.head_only || (!rig.has_arms && !rig.has_legs) || E.rigLevel(base, rig) === "simple");
+// 몸 붙이기는 '얼굴만 있는 그림'일 때만 (몸이 있는데 붙이면 몸이 두 개가 됨)
+const needsBody = () => !!(rig && base && rig.head_only);
 function syncRedrawButton() {
   if (!rig) return;
   const local = needsBody();

@@ -109,6 +109,7 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
+  tag.style.display = cfg.show_tag === false ? "none" : "";   // 퇴근 시간 표시 끄기
   tagText.textContent = st.tag;
   tagText.classList.toggle("changed", !!sessionOffset);   // 시간을 바꾼 동안엔 노란 글씨
   $("adjTime").textContent = todayEnd(withOffset());
@@ -217,7 +218,7 @@ window.addEventListener("dblclick", () => { if (zone === "char") nextPose(true);
 let hit = false, ignoring = false;
 function hitTest(x, y) {   // 창 안 CSS 좌표 → 반응 구역 이름 또는 ""
   if (!puppet) return pointIn($("stage"), x, y) || pointIn(bubble, x, y) ? "char" : "";
-  if (pointIn(tag, x, y)) return "tag";
+  if (cfg.show_tag !== false && pointIn(tag, x, y)) return "tag";
   if (bubble.classList.contains("show") && pointIn(bubble, x, y)) return "bubble";
   const r = cv.getBoundingClientRect();
   if (x < r.left || y < r.top || x >= r.right || y >= r.bottom) return "";
@@ -312,6 +313,7 @@ async function showMenu(e) {
 function applyConfig() {
   cfg = loadConfig();
   layout(); restartPoseTimer(); refreshText();
+  tag.style.display = cfg.show_tag === false ? "none" : "";
 }
 channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();

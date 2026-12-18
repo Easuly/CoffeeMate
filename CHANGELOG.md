@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.x - 2026-12-18 (12)
+
+- Fixed characters with a body being treated as face-only (for example a fluffy animal whose fur is one color from head to feet), which added a second body. A drawing now counts as face-only only when the eyes sit around the middle of the silhouette and the bottom does not split into two feet. "Add a body" is offered only for face-only drawings.
+- The added body uses the darkest outline pixels for its line color and a softer, flatter shadow under the head.
+- New "Show leave time" switch in the Display tab hides the countdown tag (and its time controls).
+
 ## 0.4.x - 2026-12-18 (11)
 
 - "Add a body" now builds the body out of the character itself: the fill is a seamless patch cut from the face (fur, texture), the top-to-bottom shading of the face is repeated on the body, the head casts a soft shadow, and torso, arms and legs share one outline with only small creases at the joints. Proportions follow the head (small round body for big heads).

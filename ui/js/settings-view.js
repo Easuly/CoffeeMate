@@ -154,6 +154,7 @@ export const SETTINGS_HTML = `
       </div>
       <div class="card">
         <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>잔잔하게 움직이기 <small>숨쉬기·타자·커피 한 모금 같은 작은 동작</small></label>
+        <label class="sw"><input type="checkbox" data-cfg="show_tag"><span></span>퇴근 시간 표시 <small>캐릭터 아래 남은 시간 표시. 끄면 시간 조정(±10분·1시간)도 숨겨져요</small></label>
         <label class="sw"><input type="checkbox" data-cfg="touch"><span></span>만지면 반응하기 <small>볼·배 잡아당기기, 귀·꼬리·머리 톡 건드리기 (눈 깜빡임은 부위 인식 탭)</small></label>
         <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>
         <label class="sw"><input type="checkbox" data-cfg="locked"><span></span>위치 잠금 <small>드래그로 안 움직이게</small></label>

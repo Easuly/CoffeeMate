@@ -1226,7 +1226,10 @@ export function synthBody(base) {
     } else if (R.rid[i] < 0) lineCols.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
   }
   const fill = n ? acc.map(v => Math.round(v / n)) : [240, 240, 240];
-  const line = lineCols.length > 30 ? [0, 1, 2].map(k => Math.round(median(lineCols.map(c => c[k])))) : fill.map(v => Math.round(v * 0.45));
+  // 선 색: 선으로 분류된 픽셀 중 가장 어두운 30% (가장자리 반투명·털 끝의 밝은 색 제외)
+  lineCols.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  const darkLines = lineCols.slice(0, Math.max(1, Math.round(lineCols.length * 0.3)));
+  const line = lineCols.length > 30 ? [0, 1, 2].map(k => Math.round(median(darkLines.map(c => c[k])))) : fill.map(v => Math.round(v * 0.45));
   const shade = topN && botN ? (botL / botN - topL / topN) / 255 : 0;   // +면 아래가 밝음, -면 아래가 어두움
   const hw = bb[2] - bb[0], hh = bb[3] - bb[1];
   const lw = Math.max(2, Math.min(hw * 0.03, lineCols.length / Math.max(1, Math.PI * (hw + hh) / 2 * 1.6)));
@@ -1286,9 +1289,10 @@ export function synthBody(base) {
   grad.addColorStop(1, sh < 0 ? `rgba(0,0,0,${-sh})` : "rgba(255,255,255,0)");
   g.fillStyle = grad; g.fillRect(0, ty, S, th + HH * 0.3);
   // 머리 아래 그림자
-  const rg = g.createRadialGradient(cx, headBottom - HH * 0.02, 0, cx, headBottom - HH * 0.02, tw * 0.55);
-  rg.addColorStop(0, `rgba(${line},0.22)`); rg.addColorStop(1, `rgba(${line},0)`);
-  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  g.save(); g.translate(cx, headBottom); g.scale(1, 0.35);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, tw * 0.5);
+  rg.addColorStop(0, `rgba(${line},0.14)`); rg.addColorStop(1, `rgba(${line},0)`);
+  g.fillStyle = rg; g.fillRect(-tw, -tw, tw * 2, tw * 2); g.restore();
   g.globalCompositeOperation = "source-over";
   // 팔·다리 이음새 주름선 (짧게)
   g.strokeStyle = `rgba(${line},0.85)`; g.lineWidth = L * 0.8;
@@ -1345,7 +1349,29 @@ export function isHeadOnly(base, face, R = flatRegions(base)) {
   // 얼굴 상자 아래로 삐져나온 게 거의 없으면(귀·뿔처럼 위쪽은 괜찮음) 몸이 없는 것
   let below = 0;
   for (let i = 0; i < W * W; i++) if (R.own[i] >= 0 && ((i / W) | 0) > f.y1 + 4) below++;
-  return inBox / total > 0.6 && below / total < 0.06;
+  if (!(inBox / total > 0.6 && below / total < 0.06)) return false;
+  return !hasBodySigns(base, face);
+}
+/** 몸이 있다는 흔적: 눈이 실루엣 위쪽에 있거나, 맨 아래에서 실루엣이 두 발로 갈라짐 */
+export function hasBodySigns(base, face) {
+  const W = CANVAS;
+  const bb = alphaBBox(base); if (!bb) return false;
+  const Hs = bb[3] - bb[1];
+  // ① 눈 높이: 얼굴만 있으면 눈이 실루엣 가운데쯤, 몸이 있으면 위쪽
+  if (face) { const ey = (face.l[1] + face.r[1]) / 2; if ((ey - bb[1]) / Hs < 0.42) return true; }
+  // ② 발: 아래쪽 끝 줄에서 실루엣이 둘 이상으로 갈라지면(두 발) 몸이 있는 것
+  const { data } = ctx2d(base).getImageData(0, 0, W, W);
+  for (let y = Math.round(bb[3] - Hs * 0.08); y < bb[3]; y++) {
+    let runs = 0, inRun = false, len = 0, longRuns = 0;
+    for (let x = bb[0]; x <= bb[2]; x++) {
+      const on = data[(y * W + x) * 4 + 3] > 40;
+      if (on) { if (!inRun) { runs++; len = 0; } len++; inRun = true; }
+      else { if (inRun && len > 6) longRuns++; inRun = false; }
+    }
+    if (inRun && len > 6) longRuns++;
+    if (longRuns >= 2) return true;
+  }
+  return false;
 }
 
 // ───────────────────────── 눈 찾기 (깜빡임용) ─────────────────────────
