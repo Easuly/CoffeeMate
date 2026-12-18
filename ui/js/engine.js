@@ -1,0 +1,895 @@
+// DeskMate 엔진: 배경 제거 → 부위 인식(관절) → 부위 분할 → 실시간 관절 애니메이션
+export const CANVAS = 512;
+export const VIEW = 620;
+
+export const POSES = [
+  ["idle", "기본"], ["computer", "컴퓨터"], ["coffee", "커피"], ["stretch", "기지개"],
+  ["sleepy", "졸음"], ["lying", "드러눕기"], ["celebrate", "퇴근!"],
+];
+export const POSE_KEYS = POSES.map(p => p[0]);
+export const POSE_LABEL = Object.fromEntries(POSES);
+
+export const JOINTS = ["head", "neck", "pelvis",
+  "l_shoulder", "l_elbow", "l_hand", "r_shoulder", "r_elbow", "r_hand",
+  "l_hip", "l_knee", "l_foot", "r_hip", "r_knee", "r_foot"];
+export const JOINT_LABEL = {
+  head: "머리", neck: "목", pelvis: "골반",
+  l_shoulder: "어깨(왼쪽)", l_elbow: "팔꿈치(왼쪽)", l_hand: "손(왼쪽)",
+  r_shoulder: "어깨(오른쪽)", r_elbow: "팔꿈치(오른쪽)", r_hand: "손(오른쪽)",
+  l_hip: "엉덩이(왼쪽)", l_knee: "무릎(왼쪽)", l_foot: "발(왼쪽)",
+  r_hip: "엉덩이(오른쪽)", r_knee: "무릎(오른쪽)", r_foot: "발(오른쪽)",
+};
+export const PARTS = ["torso", "head", "l_uarm", "l_farm", "r_uarm", "r_farm", "l_thigh", "l_shin", "r_thigh", "r_shin"];
+export const PART_LABEL = { torso: "몸통", head: "머리", l_uarm: "윗팔", l_farm: "아랫팔", r_uarm: "윗팔", r_farm: "아랫팔", l_thigh: "허벅지", l_shin: "종아리", r_thigh: "허벅지", r_shin: "종아리" };
+export const PART_COLOR = { torso: [80, 160, 255], head: [255, 200, 40], l_uarm: [255, 90, 90], l_farm: [200, 40, 120], r_uarm: [255, 90, 90], r_farm: [200, 40, 120], l_thigh: [60, 200, 110], l_shin: [20, 130, 90], r_thigh: [60, 200, 110], r_shin: [20, 130, 90] };
+const LIMB_SEG = { l_uarm: ["l_shoulder", "l_elbow"], l_farm: ["l_elbow", "l_hand"], r_uarm: ["r_shoulder", "r_elbow"], r_farm: ["r_elbow", "r_hand"], l_thigh: ["l_hip", "l_knee"], l_shin: ["l_knee", "l_foot"], r_thigh: ["r_hip", "r_knee"], r_shin: ["r_knee", "r_foot"] };
+const ARM_PARTS = ["l_uarm", "l_farm", "r_uarm", "r_farm"];
+const LEG_PARTS = ["l_thigh", "l_shin", "r_thigh", "r_shin"];
+export const BONES = [["head", "neck"], ["neck", "pelvis"], ["neck", "l_shoulder"], ["neck", "r_shoulder"],
+  ["l_shoulder", "l_elbow"], ["l_elbow", "l_hand"], ["r_shoulder", "r_elbow"], ["r_elbow", "r_hand"],
+  ["pelvis", "l_hip"], ["pelvis", "r_hip"], ["l_hip", "l_knee"], ["l_knee", "l_foot"], ["r_hip", "r_knee"], ["r_knee", "r_foot"]];
+
+// ───────────────────────── 캔버스 도우미 ─────────────────────────
+export function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c;
+}
+export function loadImage(src) {
+  return new Promise((ok, fail) => {
+    const im = new Image();
+    im.onload = () => ok(im);
+    im.onerror = () => fail(new Error("이미지를 열 수 없어요"));
+    im.src = src;
+  });
+}
+export function imageToCanvas(img, maxSide = 1536) {
+  const s = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const c = makeCanvas(Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)));
+  const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+const ctx2d = c => c.getContext("2d", { willReadFrequently: true });
+// 주의: getContext 옵션은 처음 호출 때만 적용되므로 엔진이 만든 캔버스는 처음부터 ctx2d로 엶
+const median = arr => { const s = Float64Array.from(arr).sort(); return s.length ? s[s.length >> 1] : 0; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ───────────────────────── 배경 제거 ─────────────────────────
+// 테두리 색을 여러 묶음(그라데이션·두 가지 색 배경 대응)으로 나누고,
+// 테두리에서 시작해 "이웃과 비슷한 색"으로 이어지는 곳까지만 배경으로 채움.
+function borderClusters(cols) {
+  let cs = [cols[0], cols[Math.floor(cols.length / 3)], cols[Math.floor(cols.length * 2 / 3)], cols[cols.length - 1]].map(c => [...c]);
+  for (let it = 0; it < 8; it++) {
+    const acc = cs.map(() => [0, 0, 0, 0]);
+    for (const c of cols) {
+      let bi = 0, bd = 1e9;
+      cs.forEach((k, i) => { const d = colDiff(c, k); if (d < bd) { bd = d; bi = i; } });
+      acc[bi][0] += c[0]; acc[bi][1] += c[1]; acc[bi][2] += c[2]; acc[bi][3]++;
+    }
+    cs = acc.filter(a => a[3] > 0).map(a => [a[0] / a[3], a[1] / a[3], a[2] / a[3], a[3]]);
+  }
+  return cs.filter(c => c[3] >= cols.length * 0.08);   // 테두리의 8% 이상 차지하는 색만 배경색으로 인정
+}
+
+export function removeBackground(src, tol = 40) {
+  const w = src.width, h = src.height;
+  const out = makeCanvas(w, h);
+  const g = ctx2d(out);
+  g.drawImage(src, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data, n = w * h;
+  const border = [];
+  const step = Math.max(1, Math.floor(Math.min(w, h) / 120));
+  for (let x = 0; x < w; x += step) border.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y += step) border.push(y * w, y * w + w - 1);
+  let A;
+  if (border.filter(i => d[i * 4 + 3] < 30).length > border.length * 0.5) {
+    A = new Uint8Array(n); for (let i = 0; i < n; i++) A[i] = d[i * 4 + 3];   // 이미 투명 배경
+  } else {
+    const cl = borderClusters(border.map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]));
+    const maxd = (i) => { let best = 1e9; for (const c of cl) best = Math.min(best, Math.max(Math.abs(d[i * 4] - c[0]), Math.abs(d[i * 4 + 1] - c[1]), Math.abs(d[i * 4 + 2] - c[2]))); return best; };
+    const step3 = (i, j) => Math.max(Math.abs(d[i * 4] - d[j * 4]), Math.abs(d[i * 4 + 1] - d[j * 4 + 1]), Math.abs(d[i * 4 + 2] - d[j * 4 + 2]));
+    const isBg = new Uint8Array(n), q = new Int32Array(n);
+    let qh = 0, qt = 0;
+    const seed = i => { if (!isBg[i] && maxd(i) <= tol) { isBg[i] = 1; q[qt++] = i; } };
+    for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+    const grow = (i, j) => { if (!isBg[j] && step3(i, j) <= 14 && maxd(j) <= tol * 2.2) { isBg[j] = 1; q[qt++] = j; } };
+    while (qh < qt) {
+      const i = q[qh++], x = i % w, y = (i / w) | 0;
+      if (x > 0) grow(i, i - 1);
+      if (x < w - 1) grow(i, i + 1);
+      if (y > 0) grow(i, i - w);
+      if (y < h - 1) grow(i, i + w);
+    }
+    A = new Uint8Array(n); for (let i = 0; i < n; i++) A[i] = isBg[i] ? 0 : d[i * 4 + 3];
+  }
+  keepMainParts(A, w, h);
+  // 1px 깎고 살짝 부드럽게 (흰 테두리 잔상 제거)
+  const er = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let m = 255;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m = Math.min(m, A[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)]);
+    er[y * w + x] = m;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, wt = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const k = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1);
+      s += er[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)] * k; wt += k;
+    }
+    d[(y * w + x) * 4 + 3] = Math.round(s / wt);
+  }
+  g.putImageData(id, 0, 0);
+  return out;
+}
+
+/** 자잘한 얼룩 제거: 가장 큰 덩어리 + 그 2% 이상 되는 덩어리만 남김 */
+function keepMainParts(A, w, h) {
+  const n = w * h, comp = new Int32Array(n).fill(-1), sizes = [], q = new Int32Array(n);
+  for (let s = 0; s < n; s++) {
+    if (A[s] < 40 || comp[s] >= 0) continue;
+    const id = sizes.length; let qh = 0, qt = 0, cnt = 0;
+    comp[s] = id; q[qt++] = s;
+    while (qh < qt) {
+      const i = q[qh++], x = i % w, y = (i / w) | 0; cnt++;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+        if (j >= 0 && A[j] >= 40 && comp[j] < 0) { comp[j] = id; q[qt++] = j; }
+    }
+    sizes.push(cnt);
+  }
+  if (!sizes.length) return;
+  const big = Math.max(...sizes);
+  for (let i = 0; i < n; i++) if (comp[i] >= 0 && sizes[comp[i]] < big * 0.02) A[i] = 0;
+}
+
+export function alphaBBox(c, thr = 12) {
+  const { data } = ctx2d(c).getImageData(0, 0, c.width, c.height);
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    if (data[(y * c.width + x) * 4 + 3] > thr) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
+}
+
+/** 투명 여백을 잘라 512 캔버스에 아래-가운데 정렬 */
+export function normalize(c, fill = 0.92) {
+  const bb = alphaBBox(c) || [0, 0, c.width, c.height];
+  const w = bb[2] - bb[0], h = bb[3] - bb[1];
+  const s = Math.min(CANVAS * fill / w, CANVAS * fill / h);
+  const nw = Math.max(1, Math.round(w * s)), nh = Math.max(1, Math.round(h * s));
+  const out = makeCanvas(CANVAS, CANVAS);
+  const g = out.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(c, bb[0], bb[1], w, h, Math.round((CANVAS - nw) / 2), CANVAS - nh - Math.round(CANVAS * 0.02), nw, nh);
+  return out;
+}
+
+// ───────────────────────── 1. 관절 찾기 (실루엣·색 분석) ─────────────────────────
+function pixels(base) {
+  const { data } = ctx2d(base).getImageData(0, 0, CANVAS, CANVAS);
+  const a = new Uint8Array(CANVAS * CANVAS);
+  for (let i = 0; i < a.length; i++) a[i] = data[i * 4 + 3] > 40 ? 1 : 0;
+  return { data, a, W: CANVAS, H: CANVAS };
+}
+const rowXs = (P, y) => { const r = []; for (let x = 0; x < P.W; x++) if (P.a[y * P.W + x]) r.push(x); return r; };
+const rgbAt = (P, x, y) => { const k = (y * P.W + x) * 4; return [P.data[k], P.data[k + 1], P.data[k + 2]]; };
+const colDiff = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]);
+
+function armThickness(P, y, dir, H) {
+  const xs = rowXs(P, y);
+  const def = Math.max(6, 0.08 * H);
+  if (!xs.length) return def;
+  let x = dir > 0 ? xs[0] : xs[xs.length - 1];
+  const start = x, limit = Math.floor(0.2 * H), wmax = P.W - 1;
+  let k = 0;
+  while (k < 8 && x > 0 && x < wmax && P.a[y * P.W + x] && rgbAt(P, x, y).reduce((s, v) => s + v, 0) < 200) { x += dir; k++; }
+  if (x < 0 || x > wmax || !P.a[y * P.W + x]) return def;
+  const c0 = rgbAt(P, x, y);
+  while (Math.abs(x - start) < limit) {
+    x += dir;
+    if (x < 0 || x >= P.W || !P.a[y * P.W + x]) break;
+    if (colDiff(rgbAt(P, x, y), c0) > 70) break;
+  }
+  const t = Math.abs(x - start);
+  return t < limit ? clamp(t, 6, 0.2 * H) : def;
+}
+
+function medianColor(list) {
+  const f = list.filter(c => c[0] + c[1] + c[2] > 120);
+  if (f.length < 20) return null;
+  return [0, 1, 2].map(i => median(f.map(c => c[i])));
+}
+
+function armsLikely(P, neck, hipY, lh, rh, cx, armW) {
+  const y0 = neck + Math.floor(0.25 * (hipY - neck)), y1 = Math.floor(Math.max(lh[1], rh[1]));
+  if (y1 <= y0 + 3) return false;
+  let gap = 0;
+  for (let y = y0; y < y1; y++) {
+    const xs = rowXs(P, y);
+    for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > 2) { gap++; break; }
+  }
+  if (gap > 0.15 * (y1 - y0)) return true;          // 팔과 몸 사이 빈틈
+  const coreList = [];
+  for (let y = y0; y < y1; y++) for (let x = Math.floor(cx - armW); x < cx + armW; x++) if (P.a[y * P.W + x]) coreList.push(rgbAt(P, x, y));
+  const core = medianColor(coreList);
+  if (!core) return true;
+  const diffs = [];
+  for (const side of [-1, 1]) {
+    const strip = [];
+    for (let y = y0; y < y1; y++) {
+      const xs = rowXs(P, y); if (!xs.length) continue;
+      const e = side < 0 ? xs[0] : xs[xs.length - 1];
+      const lo = side < 0 ? e + 4 : e - Math.floor(armW * 1.2), hi = side < 0 ? e + Math.floor(armW * 1.2) : e - 4;
+      for (let x = lo; x < hi; x++) if (x >= 0 && x < P.W && P.a[y * P.W + x]) strip.push(rgbAt(P, x, y));
+    }
+    const c = medianColor(strip);
+    if (c) diffs.push(colDiff(c, core));
+  }
+  return diffs.length > 0 && Math.min(...diffs) > 60;  // 팔 자리 색이 몸통 색과 다름
+}
+
+export function autoDetect(base) {
+  const P = pixels(base), { a, W } = P;
+  let T = -1, B = -1, sumX = 0, cnt = 0;
+  const width = new Float64Array(P.H);
+  for (let y = 0; y < P.H; y++) for (let x = 0; x < W; x++) if (a[y * W + x]) {
+    if (T < 0) T = y; B = y; width[y]++; sumX += x; cnt++;
+  }
+  if (cnt < 50) throw new Error("캐릭터 영역을 찾지 못했어요");
+  const H = Math.max(10, B - T);
+  const sw = new Float64Array(P.H);
+  for (let y = 0; y < P.H; y++) { let s = 0; for (let k = -3; k <= 3; k++) s += width[clamp(y + k, 0, P.H - 1)]; sw[y] = s / 7; }
+  const maxRange = (y0, y1) => { let m = 0; for (let y = y0; y < y1; y++) m = Math.max(m, sw[y]); return m; };
+
+  // 목: 머리와 몸 사이 가장 잘록한 곳
+  let best = 1, neck = null;
+  for (let y = T + Math.floor(0.15 * H); y < T + Math.floor(0.68 * H); y++) {
+    const ref = Math.min(y > T ? maxRange(T, y) : 0, maxRange(y, T + Math.floor(0.85 * H)));
+    if (ref > 0 && sw[y] / ref < best) { best = sw[y] / ref; neck = y; }
+  }
+  if (neck === null || best > 0.88) neck = T + Math.floor(0.36 * H);
+  let hx = 0, hy = 0, hn = 0;
+  for (let y = 0; y < neck; y++) for (let x = 0; x < W; x++) if (a[y * W + x]) { hx += x; hy += y; hn++; }
+  const head = hn ? [hx / hn, hy / hn] : [sumX / cnt, T + 0.2 * H];
+
+  // 다리: 아래 가운데가 비어 있으면(가랑이) 다리 있음
+  const lowXs = [];
+  for (let y = Math.ceil(B - 0.2 * H); y <= B; y++) for (let x = 0; x < W; x++) if (a[y * W + x]) lowXs.push(x);
+  let cx = lowXs.length ? median(lowXs) : sumX / cnt;
+  // 발/신발 모양에 덜 흔들리게: 발목 높이 행에서 가장 큰 빈틈의 가운데를 가랑이 기준선으로
+  for (const f of [0.1, 0.15, 0.06]) {
+    const r = rowXs(P, Math.floor(B - f * H));
+    let gBest = 0, gc = null;
+    for (let i = 1; i < r.length; i++) if (r[i] - r[i - 1] > gBest) { gBest = r[i] - r[i - 1]; gc = (r[i] + r[i - 1]) / 2; }
+    if (gBest > 3 && Math.abs(gc - cx) < 0.15 * H) { cx = gc; break; }
+  }
+  const ci = Math.round(cx);
+  let y = B;
+  while (y > neck && !a[y * W + ci]) y--;
+  const rowB = rowXs(P, B - 1);
+  const hasLegs = (B - y) > 0.04 * H && rowB.some(x => x < ci) && rowB.some(x => x >= ci);
+  let hipY, lx, rx, lfx, rfx;
+  if (hasLegs) {
+    const crotch = y;
+    hipY = crotch - 0.03 * H;
+    const row = rowXs(P, Math.floor(crotch + 0.25 * (B - crotch)));
+    const L = row.filter(x => x < cx), R = row.filter(x => x >= cx);
+    lx = L.length ? L.reduce((s, v) => s + v, 0) / L.length : cx - 0.1 * H;
+    rx = R.length ? R.reduce((s, v) => s + v, 0) / R.length : cx + 0.1 * H;
+    const fl = [], fr = [];
+    for (let yy = Math.ceil(B - 0.04 * H); yy <= B; yy++) for (const x of rowXs(P, yy)) (x < cx ? fl : fr).push(x);
+    lfx = fl.length ? fl.reduce((s, v) => s + v, 0) / fl.length : lx;
+    rfx = fr.length ? fr.reduce((s, v) => s + v, 0) / fr.length : rx;
+  } else {
+    hipY = neck + 0.72 * (B - neck);
+    const row = rowXs(P, Math.floor(hipY));
+    const half = row.length ? (row[row.length - 1] - row[0]) / 4 : 0.1 * H;
+    lx = cx - half; rx = cx + half; lfx = lx; rfx = rx;
+  }
+
+  // 어깨/팔: 목 아래에서 가장 바깥으로 나온 점 = 손
+  const shY = Math.floor(neck + Math.max(4, 0.13 * (hipY - neck)));
+  const rs = rowXs(P, Math.min(shY, B));
+  const sl = rs.length ? rs[0] : cx - 0.15 * H, sr = rs.length ? rs[rs.length - 1] : cx + 0.15 * H;
+  const band = [];
+  for (let yy = Math.ceil(neck + 0.2 * (hipY - neck)); yy < hipY + 0.45 * (B - hipY); yy++) for (const x of rowXs(P, yy)) band.push([x, yy]);
+  const hand = side => {
+    if (!band.length) return [side === "l" ? sl : sr, hipY];
+    const ext = side === "l" ? Math.min(...band.map(p => p[0])) : Math.max(...band.map(p => p[0]));
+    const sel = band.filter(p => side === "l" ? p[0] <= ext + 3 : p[0] >= ext - 3);
+    return [sel.reduce((s, p) => s + p[0], 0) / sel.length, Math.max(...sel.map(p => p[1]))];
+  };
+  const lh = hand("l"), rh = hand("r");
+  const my = Math.floor((shY + Math.max(lh[1], rh[1])) / 2);
+  const tl = armThickness(P, my, +1, H), tr = armThickness(P, my, -1, H);
+  const armW = (tl + tr) / 2;
+  const lsh = [sl + tl / 2, shY], rsh = [sr - tr / 2, shY];
+  const elbow = (s, h, out) => { const L = Math.hypot(h[0] - s[0], h[1] - s[1]); return [(s[0] + h[0]) / 2 + out * 0.06 * L, (s[1] + h[1]) / 2]; };
+  const hasArms = armsLikely(P, neck, hipY, lh, rh, cx, armW);
+  const J = {
+    head, neck: [Math.abs(head[0] - cx) < 0.15 * H ? cx : head[0], neck], pelvis: [cx, hipY - 0.02 * H],
+    l_shoulder: lsh, l_elbow: elbow(lsh, lh, -1), l_hand: lh,
+    r_shoulder: rsh, r_elbow: elbow(rsh, rh, +1), r_hand: rh,
+    l_hip: [lx, hipY], r_hip: [rx, hipY], l_foot: [lfx, B - 0.02 * H], r_foot: [rfx, B - 0.02 * H],
+  };
+  J.l_knee = [(J.l_hip[0] + J.l_foot[0]) / 2, (J.l_hip[1] + J.l_foot[1]) / 2];
+  J.r_knee = [(J.r_hip[0] + J.r_foot[0]) / 2, (J.r_hip[1] + J.r_foot[1]) / 2];
+  const joints = {};
+  for (const k of JOINTS) joints[k] = [J[k][0], J[k][1]];
+  return refineRig(base, { joints, has_arms: hasArms, has_legs: hasLegs, source: "auto" });
+}
+
+/**
+ * 팔/다리 관절 사슬이 실제 그림과 얼마나 맞는지 점수(0~1).
+ * 사슬 위 점들이 캐릭터 안에 있고, 몸통 색이 아닌(=팔다리 색) 곳을 지나면 높음.
+ */
+export function chainScore(base, pts, neck, pelvis) {
+  const P = pixels(base);
+  const at = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[y * P.W + x] ? rgbAt(P, x, y) : null; };
+  const torso = [];
+  for (let t = 0.25; t <= 0.75; t += 0.05) { const c = at(neck[0] + (pelvis[0] - neck[0]) * t, neck[1] + (pelvis[1] - neck[1]) * t); if (c) torso.push(c); }
+  const tc = medianColor(torso.length >= 20 ? torso : torso.concat(torso, torso, torso, torso)) || null;
+  let inside = 0, notTorso = 0, n = 0;
+  for (let i = 0; i < pts.length - 1; i++) for (let t = 0.1; t <= 1.0001; t += 0.1) {
+    const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t;
+    const c = at(x, y); n++;
+    if (c) { inside++; if (!tc || colDiff(c, tc) > 60) notTorso++; }
+  }
+  return n ? 0.5 * inside / n + 0.5 * notTorso / n : 0;
+}
+
+// ───────────────────────── 관절 다듬기 ─────────────────────────
+// ① 실루엣 밖 점은 가장 가까운 캐릭터 픽셀로 ② 팔꿈치·손·무릎·발은 팔다리 단면 가운데로
+// ③ 왼쪽/오른쪽이 뒤바뀌면 교환 ④ 어깨는 목 아래, 엉덩이는 어깨 아래, 발은 가장 아래
+export function refineRig(base, rig) {
+  const P = pixels(base), J = {};
+  for (const k of JOINTS) J[k] = [...rig.joints[k]];
+  const opaque = (x, y) => x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[Math.round(y) * P.W + Math.round(x)];
+  const snapInside = (pt) => {
+    if (opaque(pt[0], pt[1])) return pt;
+    for (let r = 1; r < 40; r++) for (let a = 0; a < 16; a++) {
+      const x = pt[0] + Math.cos(a / 16 * Math.PI * 2) * r, y = pt[1] + Math.sin(a / 16 * Math.PI * 2) * r;
+      if (opaque(x, y)) return [x, y];
+    }
+    return pt;
+  };
+  const centerOn = (pt, from) => {   // 뼈 방향에 수직인 단면의 가운데로 이동
+    const dx = pt[0] - from[0], dy = pt[1] - from[1], L = Math.hypot(dx, dy);
+    if (L < 4 || !opaque(pt[0], pt[1])) return pt;
+    const nx = -dy / L, ny = dx / L;
+    let a = 0, b = 0;
+    while (a < 80 && opaque(pt[0] + nx * (a + 1), pt[1] + ny * (a + 1))) a++;
+    while (b < 80 && opaque(pt[0] - nx * (b + 1), pt[1] - ny * (b + 1))) b++;
+    if (a >= 80 || b >= 80) return pt;       // 몸통에 붙어 있으면 그대로
+    const shift = (a - b) / 2;
+    return [pt[0] + nx * shift, pt[1] + ny * shift];
+  };
+  for (const k of JOINTS) J[k] = snapInside(J[k]);
+  for (const [a, b, c] of [["l_shoulder", "l_elbow", "l_hand"], ["r_shoulder", "r_elbow", "r_hand"], ["l_hip", "l_knee", "l_foot"], ["r_hip", "r_knee", "r_foot"]]) {
+    J[b] = centerOn(J[b], J[a]);
+    J[c] = centerOn(J[c], J[b]);
+  }
+  for (const [l, r] of [["l_shoulder", "r_shoulder"], ["l_elbow", "r_elbow"], ["l_hand", "r_hand"], ["l_hip", "r_hip"], ["l_knee", "r_knee"], ["l_foot", "r_foot"]])
+    if (J[l][0] > J[r][0] && Math.abs(J[l][0] - J[r][0]) > 6 && (l.includes("shoulder") || l.includes("hip"))) { const t = J[l]; J[l] = J[r]; J[r] = t; }
+  for (const s of ["l", "r"]) {
+    if (J[`${s}_shoulder`][1] < J.neck[1] + 2) J[`${s}_shoulder`][1] = J.neck[1] + 2;
+    if (J[`${s}_hip`][1] < J[`${s}_shoulder`][1] + 4) J[`${s}_hip`][1] = J[`${s}_shoulder`][1] + 4;
+  }
+  if (J.head[1] > J.neck[1] - 4) J.head[1] = J.neck[1] - 4;
+  const joints = {};
+  for (const k of JOINTS) joints[k] = [Math.round(J[k][0] * 10) / 10, Math.round(J[k][1] * 10) / 10];
+  return { ...rig, joints };
+}
+
+// ───────────────────────── 1-b. 관절 찾기 (AI 비전 모델) ─────────────────────────
+const AI_PROMPT = `You are rigging a 2D character sprite for animation.
+Find the body joints of the character in this image.
+Coordinates: x from 0 (left edge) to 1000 (right edge), y from 0 (top) to 1000 (bottom).
+"l_" means the limb on the LEFT SIDE OF THE IMAGE (viewer's left), "r_" = right side of the image.
+Joints: head (center of head), neck, pelvis, l_shoulder, l_elbow, l_hand, r_shoulder, r_elbow, r_hand,
+l_hip, l_knee, l_foot, r_hip, r_knee, r_foot.
+If the character has no visible arms or legs, set has_arms/has_legs false and still guess plausible points.
+Return ONLY JSON like:
+{"has_arms": true, "has_legs": true, "joints": {"head": [500, 200], "neck": [500, 330], ...}}`;
+
+export function parseAiJoints(text) {
+  const m = /\{[\s\S]*\}/.exec(text);
+  if (!m) throw new Error("AI 응답에서 관절 정보를 못 찾았어요");
+  const obj = JSON.parse(m[0]);
+  const jt = obj.joints || obj;
+  const joints = {};
+  for (const k of JOINTS) {
+    const v = jt[k];
+    if (!Array.isArray(v) || v.length < 2) throw new Error(`AI 응답에 '${JOINT_LABEL[k]}' 위치가 없어요`);
+    joints[k] = [Math.round(v[0] / 1000 * CANVAS * 10) / 10, Math.round(v[1] / 1000 * CANVAS * 10) / 10];
+  }
+  return { joints, has_arms: obj.has_arms !== false, has_legs: obj.has_legs !== false, source: "ai" };
+}
+
+export async function aiDetect(base, apiKey, model) {
+  if (!apiKey) throw new Error("OpenRouter API 키가 비어 있어요");
+  const c = makeCanvas(CANVAS, CANVAS), g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, CANVAS, CANVAS); g.drawImage(base, 0, 0);
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "DeskMate" },
+    body: JSON.stringify({
+      model, temperature: 0,
+      messages: [{ role: "user", content: [{ type: "text", text: AI_PROMPT }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }] }],
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (data.error) throw new Error("API 오류: " + (data.error.message || JSON.stringify(data.error)));
+  let content = data?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) content = content.map(p => p.text || "").join(" ");
+  if (!content) throw new Error(`응답이 비어 있어요 (HTTP ${r.status})`);
+  return parseAiJoints(content);
+}
+
+// ───────────────────────── 2. 부위 나누기 ─────────────────────────
+function segDist(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-6;
+  const t = clamp(((px - a[0]) * dx + (py - a[1]) * dy) / L2, 0, 1);
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+function inside(px, py, poly) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [x1, y1] = poly[i], [x2, y2] = poly[j];
+    if ((y1 > py) !== (y2 > py) && px < (x2 - x1) * (py - y1) / ((y2 - y1) || 1e-9) + x1) ins = !ins;
+  }
+  return ins;
+}
+function limbRadius(P, a, b, H, axisX) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+  if (Math.sign(nx) !== Math.sign(mx - axisX || 1)) { nx = -nx; ny = -ny; }   // 몸 바깥쪽으로
+  const xi = Math.round(mx), yi = Math.round(my);
+  if (xi < 0 || yi < 0 || xi >= P.W || yi >= P.H || !P.a[yi * P.W + xi]) return Math.max(5, 0.05 * H);
+  let n = 0;
+  for (let s = 1; s < 0.2 * H; s++) {
+    const x = Math.round(mx + nx * s), y = Math.round(my + ny * s);
+    if (x < 0 || y < 0 || x >= P.W || y >= P.H || !P.a[y * P.W + x]) break;
+    n = s;
+  }
+  return clamp(n + 1, 4, 0.12 * H);
+}
+
+export function segment(base, rig) {
+  const { data } = ctx2d(base).getImageData(0, 0, CANVAS, CANVAS);
+  const W = CANVAS, N = W * W;
+  const A = new Uint8Array(N);
+  let T = W, B = 0;
+  for (let i = 0; i < N; i++) if (data[i * 4 + 3] > 8) { A[i] = 1; const y = (i / W) | 0; if (y < T) T = y; if (y > B) B = y; }
+  const P = { a: A, W, H: W };
+  const H = Math.max(10, B - T);
+  const J = rig.joints;
+  const arms = rig.has_arms !== false, legs = rig.has_legs !== false;
+  let ux = J.head[0] - J.neck[0], uy = J.head[1] - J.neck[1];
+  const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+  const radius = {};
+  for (const p in LIMB_SEG) radius[p] = limbRadius(P, J[LIMB_SEG[p][0]], J[LIMB_SEG[p][1]], H, J.pelvis[0]);
+  // 윗팔 중간점이 몸통 위에 걸치면 굵기를 과하게 재므로 아랫팔 굵기 기준으로 제한
+  for (const s of ["l", "r"]) radius[`${s}_uarm`] = Math.min(radius[`${s}_uarm`], radius[`${s}_farm`] * 1.35);
+  const legR = Math.max(radius.l_thigh, radius.r_thigh);
+  const cxn = J.neck[0];
+  const inward = (pt, r) => [pt[0] + Math.sign(cxn - pt[0]) * r, pt[1]];
+  const lIn = arms ? inward(J.l_shoulder, radius.l_uarm) : J.l_shoulder;
+  const rIn = arms ? inward(J.r_shoulder, radius.r_uarm) : J.r_shoulder;
+  const up = (pt) => { const n = (pt[0] - J.neck[0]) * ux + (pt[1] - J.neck[1]) * uy; return [pt[0] - ux * n, pt[1] - uy * n]; };
+  const lb = [J.l_hip[0], J.l_hip[1] - uy * legR * 0.6], rb = [J.r_hip[0], J.r_hip[1] - uy * legR * 0.6];
+  lb[0] = lIn[0] < cxn ? Math.min(lb[0] - legR, lIn[0]) : Math.max(lb[0] + legR, lIn[0]);
+  rb[0] = rIn[0] > cxn ? Math.max(rb[0] + legR, rIn[0]) : Math.min(rb[0] - legR, rIn[0]);
+  const poly = [up(lIn), up(rIn), rIn, rb, lb, lIn];
+  const limbs = [...(arms ? ARM_PARTS : []), ...(legs ? LEG_PARTS : [])];
+  // 색 기준: 몸통 중심선 주변 색 vs 각 팔다리 중심선 주변 색 (테두리 같은 어두운 선 제외)
+  const colAt = i => [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+  const sampleLine = (a, b, t0, t1, r) => {
+    const list = [];
+    for (let t = t0; t <= t1; t += 0.02) {
+      const cx = a[0] + (b[0] - a[0]) * t, cy = a[1] + (b[1] - a[1]) * t;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const x = Math.round(cx + dx), y = Math.round(cy + dy);
+        if (x >= 0 && y >= 0 && x < W && y < W && A[y * W + x]) list.push(colAt(y * W + x));
+      }
+    }
+    return medianColor(list);
+  };
+  const torsoCol = sampleLine(J.neck, J.pelvis, 0.2, 0.8, 3);
+  const limbCol = {};
+  // 관절 끝 쪽(팔꿈치·손 쪽)에서 색을 재야 몸통 위에 걸친 부분의 영향을 덜 받음
+  for (const p of limbs) limbCol[p] = sampleLine(J[LIMB_SEG[p][0]], J[LIMB_SEG[p][1]], 0.5, 0.95, Math.max(1, Math.round(radius[p] * 0.3)));
+  const labels = new Int8Array(N).fill(-1);
+  for (let i = 0; i < N; i++) {
+    if (!A[i]) continue;
+    const x = i % W, y = (i / W) | 0;
+    if ((x - J.neck[0]) * ux + (y - J.neck[1]) * uy > 0) { labels[i] = 1; continue; }   // 목선 위 = 머리
+    labels[i] = 0;
+    if (!limbs.length || inside(x, y, poly)) continue;
+    let bestD = 1e9, bestP = null;
+    for (const p of limbs) {
+      const d = segDist(x, y, J[LIMB_SEG[p][0]], J[LIMB_SEG[p][1]]) / radius[p];
+      if (d < bestD) { bestD = d; bestP = p; }
+    }
+    const lim = ARM_PARTS.includes(bestP) ? 1.7 : 2.3;
+    const lc = limbCol[bestP];
+    const distinct = torsoCol && lc && colDiff(lc, torsoCol) > 70;   // 팔다리 색 ≠ 몸통 색
+    if (distinct) {
+      const c = colAt(i), bright = c[0] + c[1] + c[2] > 120;
+      // 몸통 색에 더 가까우면 몸통 (셔츠 옆구리가 팔에 딸려가는 것 방지)
+      if (bright && bestD > 0.6 && colDiff(c, torsoCol) < colDiff(c, lc)) continue;
+      // 팔다리 색이 확실하면 조금 더 멀어도 팔다리 (팔 일부가 몸에 남는 것 방지)
+      // 어두운 픽셀(테두리·신발 등)은 색으로 판단하기 어려우니 거리만 조금 넉넉히
+      if (bestD > lim && !(bestD <= lim * 1.6 && (!bright || colDiff(c, lc) < 50))) continue;
+    } else if (bestD > lim) continue;
+    labels[i] = PARTS.indexOf(bestP);
+  }
+  // 관절 주변은 자식 부위도 같이 가져감(돌렸을 때 이음새 틈 방지)
+  const masks = {};
+  PARTS.forEach((p, idx) => {
+    const m = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (labels[i] === idx) m[i] = 1;
+    if (LIMB_SEG[p] && limbs.includes(p)) {
+      const [jx, jy] = J[LIMB_SEG[p][0]], r = radius[p] * 1.05;
+      for (let y = Math.max(0, Math.floor(jy - r)); y <= Math.min(W - 1, Math.ceil(jy + r)); y++)
+        for (let x = Math.max(0, Math.floor(jx - r)); x <= Math.min(W - 1, Math.ceil(jx + r)); x++) {
+          const i = y * W + x;
+          if (A[i] && labels[i] !== 1 && (x - jx) ** 2 + (y - jy) ** 2 <= r * r) m[i] = 1;
+        }
+    }
+    masks[p] = m;
+  });
+  return { labels, masks, radius, H };
+}
+
+export function labelOverlay(base, rig, seg) {
+  seg = seg || segment(base, rig);
+  const c = makeCanvas(CANVAS, CANVAS), g = c.getContext("2d");
+  const id = g.createImageData(CANVAS, CANVAS);
+  for (let i = 0; i < seg.labels.length; i++) {
+    const l = seg.labels[i]; if (l < 0) continue;
+    const col = PART_COLOR[PARTS[l]];
+    id.data.set([col[0], col[1], col[2], 255], i * 4);
+  }
+  g.putImageData(id, 0, 0);
+  return c;
+}
+
+function buildParts(base, seg) {
+  const { data } = ctx2d(base).getImageData(0, 0, CANVAS, CANVAS);
+  const W = CANVAS, parts = {};
+  for (const p of PARTS) {
+    const m = seg.masks[p];
+    let x0 = W, y0 = W, x1 = -1, y1 = -1;
+    for (let i = 0; i < m.length; i++) if (m[i]) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) continue;
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(W - 1, y1 + 1);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const c = makeCanvas(w, h), g = c.getContext("2d"), id = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const gx = x + x0, gy = y + y0;
+      let on = 0;   // 1px 넓혀서 이음새 머리카락 틈 방지
+      for (let dy = -1; dy <= 1 && !on; dy++) for (let dx = -1; dx <= 1 && !on; dx++) {
+        const xx = gx + dx, yy = gy + dy;
+        if (xx >= 0 && yy >= 0 && xx < W && yy < W && m[yy * W + xx]) on = 1;
+      }
+      if (!on) continue;
+      const s = (gy * W + gx) * 4, t = (y * w + x) * 4;
+      id.data[t] = data[s]; id.data[t + 1] = data[s + 1]; id.data[t + 2] = data[s + 2]; id.data[t + 3] = data[s + 3];
+    }
+    g.putImageData(id, 0, 0);
+    parts[p] = { canvas: c, x0, y0, w, h };
+  }
+  return parts;
+}
+
+// ───────────────────────── 3. 포즈 + 실시간 애니메이션 ─────────────────────────
+// 각도: 화면 기준 0=오른쪽, 90=아래, -90=위. (윗팔 방향, 아랫팔 방향)
+export const POSE_SPEC = {
+  idle: {},
+  computer: { arms: { l: [78, 12], r: [102, 168] }, head: 4, prop: "laptop" },
+  coffee: { arms: { r: [72, -112] }, head: 6, prop: "mug" },
+  stretch: { arms: { l: [-104, -96], r: [-76, -84] }, torso: -2, prop: "sparkle" },
+  sleepy: { head: 17, torso: 4, prop: "zz" },
+  lying: { root: -90, head: 10, prop: "cushion" },
+  celebrate: { arms: { l: [-140, -118], r: [-40, -62] }, legs: { l: [106, 98], r: [74, 82] }, lift: 0.07, prop: "confetti" },
+};
+const ROT_KEYS = ["root", "torso", "head", "l_uarm", "l_farm", "r_uarm", "r_farm", "l_thigh", "l_shin", "r_thigh", "r_shin"];
+const DRAW_ORDER = ["l_thigh", "l_shin", "r_thigh", "r_shin", "torso", "head", "l_uarm", "l_farm", "r_uarm", "r_farm"];
+const OWNER = { head: "head", neck: "torso", pelvis: "torso", l_shoulder: "torso", r_shoulder: "torso", l_elbow: "l_uarm", r_elbow: "r_uarm", l_hand: "l_farm", r_hand: "r_farm", l_hip: "l_thigh", r_hip: "r_thigh", l_knee: "l_thigh", r_knee: "r_thigh", l_foot: "l_shin", r_foot: "r_shin" };
+
+const ang = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
+// 2D 아핀 행렬 [a, b, c, d, e, f] (캔버스 setTransform 순서)
+const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const rot = (deg, p) => { const t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return [c, s, -s, c, p[0] - c * p[0] + s * p[1], p[1] - s * p[0] - c * p[1]]; };
+const tr = (x, y) => [1, 0, 0, 1, x, y];
+const sc = (sx, sy, p) => [sx, 0, 0, sy, p[0] - sx * p[0], p[1] - sy * p[1]];
+const apply = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+
+export class Puppet {
+  constructor(base, rig) {
+    this.base = base;
+    this.rig = rig;
+    this.seg = segment(base, rig);
+    this.parts = buildParts(base, this.seg);
+    const bb = alphaBBox(base);
+    this.Hc = bb ? bb[3] - bb[1] : 400;
+    const J = rig.joints;
+    this.headR = Math.max(18, Math.hypot(J.head[0] - J.neck[0], J.head[1] - J.neck[1]));
+    this.shSpan = Math.abs(J.r_shoulder[0] - J.l_shoulder[0]) || 0.3 * this.Hc;
+    this.pose = "idle";
+    this.cur = this.deltas("idle");
+    this.from = this.cur;
+    this.target = this.cur;
+    this.t0 = 0;
+    this.dur = 700;
+    this.layout = this.layoutFor("idle", this.cur);
+    this.fromLayout = this.layout;
+  }
+
+  /** 부위 이미지는 공유하고 포즈 상태만 따로 가진 복제본 (미리보기 여러 개용, 메모리 절약) */
+  clone() {
+    const p = Object.create(Puppet.prototype);
+    Object.assign(p, this);
+    return p;
+  }
+
+  /** 포즈 목표 방향 → 이 캐릭터 관절이 돌아가야 할 각도 */
+  deltas(key) {
+    const s = POSE_SPEC[key] || {}, J = this.rig.joints, d = Object.fromEntries(ROT_KEYS.map(k => [k, 0]));
+    d.root = s.root || 0; d.torso = s.torso || 0; d.head = s.head || 0; d.lift = s.lift || 0;
+    for (const side of ["l", "r"]) {
+      const a = s.arms?.[side];
+      if (a && this.rig.has_arms !== false) {
+        d[`${side}_uarm`] = wrap(a[0] - ang(J[`${side}_shoulder`], J[`${side}_elbow`]));
+        d[`${side}_farm`] = wrap(a[1] - ang(J[`${side}_elbow`], J[`${side}_hand`]) - d[`${side}_uarm`]);
+      }
+      const l = s.legs?.[side];
+      if (l && this.rig.has_legs !== false) {
+        d[`${side}_thigh`] = wrap(l[0] - ang(J[`${side}_hip`], J[`${side}_knee`]));
+        d[`${side}_shin`] = wrap(l[1] - ang(J[`${side}_knee`], J[`${side}_foot`]) - d[`${side}_thigh`]);
+      }
+    }
+    return d;
+  }
+
+  transforms(d, breath = 0) {
+    const J = this.rig.joints, M = {};
+    const root = rot(d.root, J.pelvis);
+    M.torso = mul(mul(root, rot(d.torso, J.pelvis)), sc(1 - breath * 0.4, 1 + breath, J.pelvis));
+    M.head = mul(M.torso, rot(d.head, J.neck));
+    for (const s of ["l", "r"]) {
+      M[`${s}_uarm`] = mul(M.torso, rot(d[`${s}_uarm`], J[`${s}_shoulder`]));
+      M[`${s}_farm`] = mul(M[`${s}_uarm`], rot(d[`${s}_farm`], J[`${s}_elbow`]));
+      M[`${s}_thigh`] = mul(root, rot(d[`${s}_thigh`], J[`${s}_hip`]));
+      M[`${s}_shin`] = mul(M[`${s}_thigh`], rot(d[`${s}_shin`], J[`${s}_knee`]));
+    }
+    return M;
+  }
+
+  /** 포즈별 화면 배치(발 바닥 정렬·가운데 맞춤) */
+  layoutFor(key, d) {
+    const M = this.transforms(d);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p in this.parts) {
+      const P = this.parts[p];
+      for (const c of [[P.x0, P.y0], [P.x0 + P.w, P.y0], [P.x0, P.y0 + P.h], [P.x0 + P.w, P.y0 + P.h]]) {
+        const q = apply(M[p], c);
+        x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+      }
+    }
+    const s = POSE_SPEC[key] || {};
+    const cushion = s.prop === "cushion" ? 0.09 * this.Hc : 0;
+    const cx = s.root ? (x0 + x1) / 2 : apply(M.torso, this.rig.joints.pelvis)[0];
+    return { cx, bottom: y1 + cushion * 0.55 };
+  }
+
+  setPose(key, now = performance.now(), instant = false) {
+    if (!POSE_SPEC[key]) key = "idle";
+    this.from = this.current(now);
+    this.fromLayout = this.curLayout(now);
+    this.pose = key;
+    this.target = this.deltas(key);
+    this.layout = this.layoutFor(key, this.target);
+    this.t0 = instant ? -1e9 : now;
+  }
+
+  progress(now) { return clamp((now - this.t0) / this.dur, 0, 1); }
+  current(now) {
+    const k = ease(this.progress(now)), o = {};
+    for (const key of [...ROT_KEYS, "lift"]) o[key] = this.from[key] + wrap(this.target[key] - this.from[key]) * k;
+    return o;
+  }
+  curLayout(now) {
+    const k = ease(this.progress(now));
+    return { cx: this.fromLayout.cx + (this.layout.cx - this.fromLayout.cx) * k, bottom: this.fromLayout.bottom + (this.layout.bottom - this.fromLayout.bottom) * k };
+  }
+  transitioning(now) { return this.progress(now) < 1; }
+
+  /** 포즈별 잔잔한 움직임 (motion=false면 정지) */
+  micro(d, t, motion) {
+    const o = { ...d }, A = this.rig.has_arms !== false;
+    let breath = 0;
+    if (!motion) return { d: o, breath, extra: {} };
+    breath = 0.012 * Math.sin(t * 2 * Math.PI / 3.2);
+    const extra = {};
+    switch (this.pose) {
+      case "idle": o.head += 1.5 * Math.sin(t * 0.7); break;
+      case "computer": {
+        const on = Math.sin(t * 0.8) > -0.4 ? 1 : 0;          // 가끔 손 멈춤
+        if (A) { o.l_farm += on * 5 * Math.sin(t * 15); o.r_farm += on * 5 * Math.sin(t * 15 + Math.PI); }
+        o.head += 1.2 * Math.sin(t * 0.5); break;
+      }
+      case "coffee": {
+        const p = t % 7, sip = p < 1.8 ? Math.sin(p / 1.8 * Math.PI) : 0;   // 7초마다 한 모금
+        if (A) o.r_farm -= 22 * sip;
+        o.head += 4 * sip; extra.sip = sip; break;
+      }
+      case "stretch":
+        o.torso += 2.5 * Math.sin(t * 1.1);
+        if (A) { o.l_uarm += 4 * Math.sin(t * 1.1); o.r_uarm += 4 * Math.sin(t * 1.1); }
+        break;
+      case "sleepy": {
+        const p = (t % 5) / 5, nod = p < 0.85 ? p / 0.85 : 1 - (p - 0.85) / 0.15;   // 꾸벅… 번쩍
+        o.head += 9 * nod * nod; break;
+      }
+      case "lying": breath *= 1.6; break;
+      case "celebrate": {
+        const b = Math.abs(Math.sin(t * 3.2));
+        o.lift += 0.045 * b;
+        if (A) { o.l_uarm += 9 * Math.sin(t * 6.4); o.r_uarm -= 9 * Math.sin(t * 6.4); }
+        break;
+      }
+    }
+    return { d: o, breath, extra };
+  }
+
+  /**
+   * ctx: 그릴 캔버스(정사각), size: CSS 픽셀 크기, dpr: 화면 배율
+   * t: 초 단위 시간(움직임용), now: performance.now()
+   */
+  draw(ctx, size, dpr, now, t, motion = true) {
+    const base = this.current(now), L = this.curLayout(now);
+    const { d, breath, extra } = this.micro(base, t, motion);
+    const M = this.transforms(d, breath);
+    const k = size / VIEW, groundY = VIEW - 14;
+    const lift = d.lift * this.Hc;
+    const V = [k * dpr, 0, 0, k * dpr, k * dpr * (VIEW / 2 - L.cx), k * dpr * (groundY - L.bottom - lift)];
+    const toView = p => [k * (p[0] + VIEW / 2 - L.cx), k * (p[1] + groundY - L.bottom - lift)];
+    const Jw = {};
+    for (const j of JOINTS) Jw[j] = toView(apply(M[OWNER[j]], this.rig.joints[j]));
+    // 캐릭터 영역(화면 좌표)
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p in this.parts) {
+      const P = this.parts[p];
+      for (const c of [[P.x0, P.y0], [P.x0 + P.w, P.y0 + P.h], [P.x0 + P.w, P.y0], [P.x0, P.y0 + P.h]]) {
+        const q = toView(apply(M[p], c));
+        x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+      }
+    }
+    const info = { k, size, ground: groundY * k, bb: [x0, y0, x1, y1], Jw, t, motion, extra,
+      Hc: this.Hc * k, headR: this.headR * k, shSpan: this.shSpan * k, armR: this.seg.radius.r_farm * k, pose: this.pose };
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const prop = (POSE_SPEC[this.pose] || {}).prop;
+    drawBackProps(ctx, prop, info);
+    ctx.imageSmoothingQuality = "high";
+    for (const p of DRAW_ORDER) {
+      const P = this.parts[p]; if (!P) continue;
+      const m = mul(mul(V, M[p]), tr(P.x0, P.y0));
+      ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      ctx.drawImage(P.canvas, 0, 0);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawFrontProps(ctx, prop, info);
+  }
+}
+
+// ───────────────────────── 소품 (캐릭터 관절 위치에 맞춰 그림) ─────────────────────────
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function shadow(ctx, cx, y, rx, alpha) {
+  const g = ctx.createRadialGradient(cx, y, 0, cx, y, rx);
+  g.addColorStop(0, `rgba(0,0,0,${alpha})`); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.save(); ctx.translate(cx, y); ctx.scale(1, 0.18); ctx.translate(-cx, -y);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, y, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function zz(ctx, x, y, s, t) {
+  ctx.font = `900 ${s}px "Segoe UI", Arial, sans-serif`;
+  ctx.lineJoin = "round";
+  for (let i = 0; i < 3; i++) {
+    const ph = ((t * 0.5 + i / 3) % 1);
+    const sz = s * (0.45 + 0.25 * i), ox = s * 0.5 * i + Math.sin(t * 2 + i) * s * 0.06, oy = -s * 0.6 * i - ph * s * 0.25;
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(ph * Math.PI);
+    ctx.font = `900 ${sz}px "Segoe UI", Arial, sans-serif`;
+    ctx.lineWidth = Math.max(2, sz * 0.12); ctx.strokeStyle = "#fff"; ctx.strokeText("Z", x + ox, y + oy);
+    ctx.fillStyle = "#6e82be"; ctx.fillText("Z", x + ox, y + oy);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBackProps(ctx, prop, I) {
+  const [x0, , x1] = I.bb, bw = x1 - x0;
+  if (prop === "cushion") {
+    const ch = 0.09 * I.Hc;
+    ctx.fillStyle = "#96bee9"; ctx.strokeStyle = "#6e96c8"; ctx.lineWidth = Math.max(1.5, I.k * 3);
+    rr(ctx, x0 - 0.05 * bw, I.ground - ch, bw * 1.1, ch, ch * 0.45); ctx.fill(); ctx.stroke();
+  } else if (prop !== "laptop") {
+    const lift = I.ground - I.bb[3];
+    shadow(ctx, I.Jw.pelvis[0], I.ground, bw * 0.38 * Math.max(0.6, 1 - lift / I.Hc * 2), 0.28);
+  }
+}
+
+function drawFrontProps(ctx, prop, I) {
+  const { Jw, k, t } = I;
+  const lw0 = Math.max(1.5, k * 3);
+  if (prop === "laptop") {
+    const hx = (Jw.l_hand[0] + Jw.r_hand[0]) / 2, hy = Math.max(Jw.l_hand[1], Jw.r_hand[1]);
+    const lw = Math.max(1.35 * I.shSpan, 0.42 * I.Hc), lh = 0.62 * lw;
+    const by = Math.min(hy + 0.1 * lw, I.ground - 0.12 * lw), dw = lw * 1.9, leg = 0.07 * lw;
+    ctx.fillStyle = "#b0845c"; rr(ctx, hx - dw / 2, by, dw, 0.08 * lw, 4 * k * 2); ctx.fill();
+    ctx.fillStyle = "#966e4b";
+    for (const lx of [hx - dw / 2 + leg, hx + dw / 2 - 2 * leg]) ctx.fillRect(lx, by + 0.08 * lw, leg, I.ground - by - 0.08 * lw);
+    ctx.fillStyle = "#bec4ce"; ctx.strokeStyle = "#767c88"; ctx.lineWidth = Math.max(1.5, lw * 0.015);
+    rr(ctx, hx - lw / 2, by - lh, lw, lh - 2, lw * 0.05); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#969ca8"; ctx.beginPath();
+    ctx.moveTo(hx - lw / 2 - lw * 0.07, by); ctx.lineTo(hx + lw / 2 + lw * 0.07, by); ctx.lineTo(hx + lw / 2, by - 4 * k); ctx.lineTo(hx - lw / 2, by - 4 * k); ctx.fill();
+    ctx.fillStyle = "#ebeef4"; ctx.beginPath(); ctx.arc(hx, by - lh / 2, lw * 0.06, 0, Math.PI * 2); ctx.fill();
+    const m = lw * 0.16, mx = hx + dw / 2 - 3.2 * m;
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#5a5a5a"; ctx.lineWidth = lw0;
+    rr(ctx, mx, by - m * 1.1, m, m * 1.1, 3); ctx.fill(); ctx.stroke();
+  } else if (prop === "mug") {
+    const [hx, hy] = Jw.r_hand, m = Math.max(0.11 * I.Hc, 2.4 * I.armR);
+    const x = hx - m * 0.1, y = hy - m * 0.35;
+    ctx.lineWidth = Math.max(1.5, m * 0.06); ctx.strokeStyle = "#464646"; ctx.fillStyle = "#fff";
+    rr(ctx, x, y, m, m * 1.1, m * 0.14); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.lineWidth = Math.max(2, m * 0.08);
+    ctx.arc(x + m, y + m * 0.5, m * 0.27, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    ctx.fillStyle = "#7a4e30"; ctx.fillRect(x + m * 0.08, y + m * 0.08, m * 0.84, m * 0.16);
+    ctx.strokeStyle = "rgba(170,170,170,0.8)"; ctx.lineWidth = Math.max(1.5, m * 0.05); ctx.lineCap = "round";
+    for (let i = 0; i < 2; i++) {
+      ctx.beginPath();
+      for (let s = 0; s < 14; s++) {
+        const px = x + m * (0.3 + i * 0.35) + m * 0.08 * Math.sin(s / 2.5 + t * 3 + i), py = y - 4 * k - s * m * 0.03 - (t * 6 % 1) * m * 0.05;
+        s ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+    }
+  } else if (prop === "sparkle") {
+    ctx.strokeStyle = "#ffc400"; ctx.lineWidth = Math.max(2, 0.012 * I.Hc); ctx.lineCap = "round";
+    const tw = 0.75 + 0.25 * Math.sin(t * 4);
+    for (const h of ["l_hand", "r_hand"]) {
+      const [hx, hy] = Jw[h];
+      for (const a0 of [-150, -90, -30]) {
+        const a = a0 * Math.PI / 180, r0 = 0.05 * I.Hc, r1 = 0.1 * I.Hc * tw;
+        ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r0, hy + Math.sin(a) * r0); ctx.lineTo(hx + Math.cos(a) * r1, hy + Math.sin(a) * r1); ctx.stroke();
+      }
+    }
+  } else if (prop === "zz") {
+    const [hx, hy] = Jw.head;
+    zz(ctx, hx + I.headR * 0.7, hy - I.headR * 0.4, I.headR * 0.9, t);
+  } else if (prop === "cushion") {
+    zz(ctx, Jw.head[0] + I.headR * 0.2, I.bb[1] - I.headR * 0.3, I.headR * 0.8, t);
+  } else if (prop === "confetti") {
+    const colors = ["#ff6363", "#ffc400", "#50be78", "#5a96ff", "#c86ee6"];
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const cx = (I.bb[0] + I.bb[2]) / 2, S = I.size;
+    for (let i = 0; i < 34; i++) {
+      const x0 = cx + (rnd() - 0.5) * S * 0.9, sp = 0.25 + rnd() * 0.35, ph = rnd();
+      const y = ((ph + (I.motion ? t * sp * 0.25 : 0)) % 1) * (I.ground - 0.3 * I.Hc);
+      const x = x0 + Math.sin(t * 2 + i) * 4 * k;
+      if (x > I.bb[0] && x < I.bb[2] && y > I.bb[1] && y < I.bb[3]) continue;
+      ctx.fillStyle = colors[i % 5];
+      const s = 0.022 * I.Hc;
+      if (i % 2) { ctx.beginPath(); ctx.arc(x, y, s / 2, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.fillRect(x, y, s * 0.6, s * 1.4);
+    }
+  }
+}

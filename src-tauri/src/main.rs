@@ -1,0 +1,143 @@
+// 릴리스 빌드에서 콘솔 창 숨기기
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod updater;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tauri::window::{Color, Effect, EffectsBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+/// 화면에 알리기 (캐릭터 말풍선)
+fn notify(app: &AppHandle, msg: &str) {
+    let _ = app.emit("update-status", msg.to_string());
+}
+
+/// 새 버전 확인 → 있으면 받아서 교체하고 다시 켬. 반환: 사람이 읽을 상태 문구
+fn run_update(app: &AppHandle) -> String {
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return "이미 업데이트 중이에요".into();
+    }
+    let result = match updater::check() {
+        Ok(None) => format!("최신 버전이에요 (v{})", updater::current()),
+        Ok(Some(rel)) => {
+            notify(app, &format!("새 버전 v{} 받는 중…", rel.version));
+            match updater::apply(&rel) {
+                Ok(()) => {
+                    notify(app, &format!("v{} 설치 완료! 다시 켤게요", rel.version));
+                    std::thread::sleep(Duration::from_millis(1200));
+                    app.exit(0);
+                    format!("v{} 설치 완료", rel.version)
+                }
+                Err(e) => e,
+            }
+        }
+        Err(e) => e,
+    };
+    UPDATING.store(false, Ordering::SeqCst);
+    result
+}
+
+/// 앱 정보 (버전, 방금 업데이트됐는지)
+#[tauri::command]
+fn app_info() -> serde_json::Value {
+    serde_json::json!({
+        "version": updater::current(),
+        "updated": std::env::args().any(|a| a == "--updated"),
+    })
+}
+
+/// 지금 업데이트 확인 (우클릭 메뉴)
+#[tauri::command]
+async fn check_update(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || run_update(&app)).await.unwrap_or_else(|e| e.to_string())
+}
+use tauri_plugin_window_state::StateFlags;
+
+/// 설정 창 열기 (이미 열려 있으면 앞으로 가져오기)
+#[tauri::command]
+fn open_settings(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("DeskMate 설정")
+        .inner_size(980.0, 720.0)
+        .min_inner_size(860.0, 600.0)
+        .center()
+        // Windows 아크릴(뒤가 흐리게 비치는 유리) 효과
+        .transparent(true)
+        .effects(
+            EffectsBuilder::new()
+                .effect(Effect::Acrylic)
+                .color(Color(245, 247, 252, 120))
+                .build(),
+        )
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Windows 시작 시 자동 실행 여부
+#[tauri::command]
+fn autostart_get(app: AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn autostart_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    let r = if enabled { al.enable() } else { al.disable() };
+    r.map_err(|e| e.to_string())?;
+    Ok(al.is_enabled().unwrap_or(false))
+}
+
+/// 프로그램 종료
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+fn main() {
+    tauri::Builder::default()
+        // 두 번 실행하면 캐릭터를 하나 더 띄우지 않고 설정 창을 엶
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = open_settings(app.clone());
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        // 캐릭터 창 위치만 기억 (크기는 설정값으로 정함)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION)
+                .with_denylist(&["settings"])
+                .build(),
+        )
+        .setup(|app| {
+            updater::cleanup();
+            // 켜고 10초 뒤, 그 뒤로 3시간마다 새 버전 확인 (디버그 빌드에서는 안 함)
+            if !cfg!(debug_assertions) {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(10));
+                    loop {
+                        let _ = run_update(&handle);
+                        std::thread::sleep(Duration::from_secs(3 * 60 * 60));
+                    }
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![open_settings, quit_app, autostart_get, autostart_set, app_info, check_update])
+        .run(tauri::generate_context!())
+        .expect("DeskMate 실행 오류");
+}

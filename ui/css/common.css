@@ -1,0 +1,26 @@
+/* 공통: 아크릴 톤 디자인 변수 */
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  --ink: #1d2230;
+  --ink-2: #5b6274;
+  --ink-3: #8a91a3;
+  --accent: #4f7cff;
+  --accent-2: #7aa0ff;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --glass-line: rgba(255, 255, 255, 0.75);
+  --hair: rgba(20, 30, 60, 0.08);
+  --shadow: 0 8px 28px rgba(20, 30, 60, 0.12), 0 1px 2px rgba(20, 30, 60, 0.06);
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #eef1f8; --ink-2: #b8bfd0; --ink-3: #8790a5;
+    --glass: rgba(36, 40, 52, 0.55); --glass-strong: rgba(44, 48, 62, 0.82);
+    --glass-line: rgba(255, 255, 255, 0.12); --hair: rgba(255, 255, 255, 0.08);
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }

@@ -1,0 +1,101 @@
+<p align="center">
+  <img src="logo.png" width="148" alt="DeskMate">
+</p>
+
+<h1 align="center">DeskMate</h1>
+
+<p align="center">
+  A little character on your desktop that counts down to the end of your workday.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Easuly/deskmate/releases/latest"><img src="https://img.shields.io/github/v/release/Easuly/deskmate?label=download&color=d8a0f0&style=flat-square" alt="Download"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-2b2f3a?style=flat-square" alt="Windows 10 / 11">
+</p>
+
+---
+
+## In short
+
+DeskMate sits in a corner of your screen while you work and shows how long until you can go home.
+
+- **Any character**: drop in one image. DeskMate finds the head, body, arms and legs and animates that character with its own joints.
+- **Quiet motion**: typing, sipping coffee, stretching, dozing off, and a little jump when the day is done. It stays in one place.
+- **Local AI**: joint detection runs on your PC. Nothing is uploaded.
+- **No installer**: a single `.exe` that updates itself.
+
+**[Download the latest DeskMate.exe](https://github.com/Easuly/deskmate/releases/latest)**
+
+---
+
+<!-- whatsnew:start -->
+## What's new
+
+### 0.3 - 2026-12-18
+
+- First release built with Tauri (Rust window, web UI). Single `.exe`, no installer.
+- Character recognition: background removal, silhouette and color analysis, local BlazePose joint detection, joint refinement, color-aware part splitting.
+- Live joint animation with seven poses that change with the time of day.
+- Joint editor with live part colors and pose preview.
+- Acrylic settings window, autostart option, single instance, self-update from GitHub Releases.
+
+Full history: [CHANGELOG.md](CHANGELOG.md)
+<!-- whatsnew:end -->
+
+---
+
+## 내려받기
+
+**[DeskMate.exe 최신 버전](https://github.com/Easuly/deskmate/releases/latest)** 을 받아 더블클릭하면 됩니다.
+
+- 설치 과정이 없습니다. 파일 하나입니다.
+- 켜져 있는 동안 새 버전을 확인하고 스스로 업데이트합니다.
+- 처음 실행할 때 Windows가 "PC 보호" 경고를 띄우면 **추가 정보 → 실행**을 누르세요.
+
+## 무엇을 하나요
+
+바탕화면 구석에 캐릭터가 앉아서 퇴근까지 남은 시간을 알려 줍니다.
+돌아다니지 않고 한 자리에서 일하는 시늉을 합니다.
+
+## 쓰는 법
+
+1. 처음 켜면 하얀 박스가 뜹니다. **우클릭 → 설정**을 누릅니다.
+2. 캐릭터 이미지를 한 장 넣습니다.
+3. 출근·퇴근·점심 시간을 정합니다.
+
+## 캐릭터 인식
+
+이미지를 넣으면 다음 순서로 처리합니다.
+
+| 단계 | 하는 일 |
+|---|---|
+| 배경 지우기 | 단색·그라데이션·두 가지 색 배경을 지우고 자잘한 얼룩을 없앱니다 |
+| 실루엣·색 분석 | 목, 가랑이, 팔의 위치를 모양과 색으로 찾습니다 |
+| 로컬 AI | 관절을 찾고, 팔다리마다 그림에 더 잘 맞는 결과를 고릅니다 |
+| 관절 다듬기 | 관절을 팔다리 중심선에 맞추고 좌우를 정리합니다 |
+| 부위 나누기 | 위치와 색을 함께 보고 머리·몸통·팔·다리를 나눕니다 |
+
+어긋난 곳은 설정의 **부위 인식**에서 점을 끌어 고칩니다.
+
+## 포즈
+
+기본 · 컴퓨터 · 커피 · 기지개 · 졸음 · 드러눕기 · 퇴근!
+
+근무 중엔 주로 컴퓨터, 점심엔 커피나 드러눕기, 오후 2~4시엔 졸음이 늘고, 퇴근 시간이 되면 '퇴근!'으로 바뀝니다.
+
+## 조작
+
+| 동작 | 결과 |
+|---|---|
+| 드래그 | 위치 이동 (위치 기억) |
+| 클릭 | 한마디 |
+| 더블클릭 | 포즈 바꾸기 |
+| 우클릭 | 설정, 포즈 고르기, 움직임, 위치 잠금, 업데이트 확인, 종료 |
+
+## 알아둘 점
+
+- Windows 10 / 11용입니다.
+- 정면으로 서 있는 그림일수록 잘 인식합니다.
+- 설정과 캐릭터는 `%LOCALAPPDATA%\com.easuly.deskmate\`에 저장됩니다.
+
+<sub>Built with Tauri. Joint detection: Human (MIT) with Google BlazePose models (Apache-2.0).</sub>
