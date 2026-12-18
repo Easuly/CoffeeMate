@@ -77,7 +77,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("DeskMate 설정")
+        .title("CoffeeMate 설정")
         .inner_size(980.0, 720.0)
         .min_inner_size(860.0, 600.0)
         .center()
@@ -150,5 +150,5 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![open_settings, quit_app, autostart_get, autostart_set, app_info, check_update])
         .run(tauri::generate_context!())
-        .expect("DeskMate 실행 오류");
+        .expect("CoffeeMate 실행 오류");
 }

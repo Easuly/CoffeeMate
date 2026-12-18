@@ -222,5 +222,5 @@ channel.onmessage = ev => { if (ev.data?.type === "config") { cfg = loadConfig()
 // ── 시작 ──
 const saved = await loadCharacter();
 if (saved) setCharacter(saved.base, saved.rig); else setCharacter(null, null);
-document.title = "DeskMate 설정";
+document.title = "CoffeeMate 설정";
 

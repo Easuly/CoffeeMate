@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DeskMate",
+  "productName": "CoffeeMate",
   "version": "0.3.0",
   "identifier": "com.easuly.deskmate",
   "build": {
@@ -12,7 +12,7 @@
       {
         "label": "mate",
         "url": "mate.html",
-        "title": "DeskMate",
+        "title": "CoffeeMate",
         "width": 250,
         "height": 300,
         "transparent": true,

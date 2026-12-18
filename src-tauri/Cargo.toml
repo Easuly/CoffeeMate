@@ -1,11 +1,11 @@
 [package]
-name = "deskmate"
+name = "coffeemate"
 version = "0.3.0"
 description = "회사용 데스크 메이트"
 edition = "2021"
 
 [[bin]]
-name = "DeskMate"
+name = "CoffeeMate"
 path = "src/main.rs"
 
 # 화면(HTML/JS)과 AI 모델을 exe 안에 넣어 단독 실행 (cargo build --release 만으로 완성)

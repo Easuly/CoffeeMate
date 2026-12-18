@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="logo.png" width="148" alt="DeskMate">
+  <img src="logo.png" width="148" alt="CoffeeMate">
 </p>
 
-<h1 align="center">DeskMate</h1>
+<h1 align="center">CoffeeMate</h1>
 
 <p align="center">
   A little character on your desktop that counts down to the end of your workday.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Easuly/deskmate/releases/latest"><img src="https://img.shields.io/github/v/release/Easuly/deskmate?label=download&color=d8a0f0&style=flat-square" alt="Download"></a>
+  <a href="https://github.com/Easuly/CoffeeMate/releases/latest"><img src="https://img.shields.io/github/v/release/Easuly/CoffeeMate?label=download&color=d8a0f0&style=flat-square" alt="Download"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-2b2f3a?style=flat-square" alt="Windows 10 / 11">
 </p>
 
@@ -17,19 +17,23 @@
 
 ## In short
 
-DeskMate sits in a corner of your screen while you work and shows how long until you can go home.
+CoffeeMate sits in a corner of your screen while you work and shows how long until you can go home.
 
-- **Any character**: drop in one image. DeskMate finds the head, body, arms and legs and animates that character with its own joints.
+- **Any character**: drop in one image. CoffeeMate finds the head, body, arms and legs and animates that character with its own joints.
 - **Quiet motion**: typing, sipping coffee, stretching, dozing off, and a little jump when the day is done. It stays in one place.
 - **Local AI**: joint detection runs on your PC. Nothing is uploaded.
 - **No installer**: a single `.exe` that updates itself.
 
-**[Download the latest DeskMate.exe](https://github.com/Easuly/deskmate/releases/latest)**
+**[Download the latest CoffeeMate.exe](https://github.com/Easuly/CoffeeMate/releases/latest)**
 
 ---
 
 <!-- whatsnew:start -->
 ## What's new
+
+### 0.4 - 2026-12-18
+
+- Renamed from DeskMate to CoffeeMate. Your character and settings carry over, and DeskMate 0.3 updates itself to CoffeeMate.
 
 ### 0.3.3 - 2026-12-18
 
@@ -37,7 +41,7 @@ DeskMate sits in a corner of your screen while you work and shows how long until
 
 ### 0.3.2 - 2026-12-18
 
-- Fixed the app icon not showing on `DeskMate.exe` in File Explorer.
+- Fixed the app icon not showing on `CoffeeMate.exe` in File Explorer.
 
 ### 0.3 - 2026-12-18
 
@@ -54,7 +58,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 ## 내려받기
 
-**[DeskMate.exe 최신 버전](https://github.com/Easuly/deskmate/releases/latest)** 을 받아 더블클릭하면 됩니다.
+**[CoffeeMate.exe 최신 버전](https://github.com/Easuly/CoffeeMate/releases/latest)** 을 받아 더블클릭하면 됩니다.
 
 - 설치 과정이 없습니다. 파일 하나입니다.
 - 켜져 있는 동안 새 버전을 확인하고 스스로 업데이트합니다.

@@ -1,4 +1,4 @@
-// DeskMate 엔진: 배경 제거 → 부위 인식(관절) → 부위 분할 → 실시간 관절 애니메이션
+// CoffeeMate 엔진: 배경 제거 → 부위 인식(관절) → 부위 분할 → 실시간 관절 애니메이션
 export const CANVAS = 512;
 export const VIEW = 620;
 
@@ -416,7 +416,7 @@ export async function aiDetect(base, apiKey, model) {
   g.fillStyle = "#fff"; g.fillRect(0, 0, CANVAS, CANVAS); g.drawImage(base, 0, 0);
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
-    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "DeskMate" },
+    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "CoffeeMate" },
     body: JSON.stringify({
       model, temperature: 0,
       messages: [{ role: "user", content: [{ type: "text", text: AI_PROMPT }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }] }],

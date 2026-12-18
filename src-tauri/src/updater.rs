@@ -1,8 +1,8 @@
-//! 자동 업데이트: GitHub Releases의 최신 DeskMate.exe를 받아 실행 파일을 바꿔 끼우고 다시 켬.
+//! 자동 업데이트: GitHub Releases의 최신 CoffeeMate.exe를 받아 실행 파일을 바꿔 끼우고 다시 켬.
 //! (설치형이 아닌 exe 하나짜리라 Tauri 기본 업데이터 대신 직접 구현)
 use std::{fs, io::Read, path::PathBuf, time::Duration};
 
-pub const REPO: &str = "Easuly/deskmate";
+pub const REPO: &str = "Easuly/CoffeeMate";
 
 pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -24,7 +24,7 @@ pub struct Release {
 /// 새 버전이 있으면 Some, 최신이면 None
 pub fn check() -> Result<Option<Release>, String> {
     let body: serde_json::Value = ureq::get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .set("User-Agent", "DeskMate-updater")
+        .set("User-Agent", "CoffeeMate-updater")
         .set("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
         .call()
@@ -37,9 +37,13 @@ pub fn check() -> Result<Option<Release>, String> {
     }
     let url = body["assets"]
         .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"] == "DeskMate.exe"))
+        .and_then(|a| {
+            a.iter()
+                .find(|x| x["name"] == "CoffeeMate.exe")
+                .or_else(|| a.iter().find(|x| x["name"] == "DeskMate.exe"))
+        })
         .and_then(|x| x["browser_download_url"].as_str())
-        .ok_or("릴리스에 DeskMate.exe가 없어요")?
+        .ok_or("릴리스에 CoffeeMate.exe가 없어요")?
         .to_string();
     Ok(Some(Release { version: tag.trim_start_matches('v').to_string(), url }))
 }
@@ -47,7 +51,9 @@ pub fn check() -> Result<Option<Release>, String> {
 fn exe_paths() -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("실행 폴더를 찾을 수 없어요")?.to_path_buf();
-    Ok((exe, dir.join("DeskMate.new.exe"), dir.join("DeskMate.old.exe")))
+    // 사용자가 파일 이름을 바꿔 둬도 그 이름 그대로 교체
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("CoffeeMate").to_string();
+    Ok((exe.clone(), dir.join(format!("{stem}.new.exe")), dir.join(format!("{stem}.old.exe"))))
 }
 
 /// 지난 업데이트 때 남은 옛 실행 파일 정리
@@ -63,7 +69,7 @@ pub fn cleanup() {
 pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
     let (exe, new, old) = exe_paths()?;
     let resp = ureq::get(&rel.url)
-        .set("User-Agent", "DeskMate-updater")
+        .set("User-Agent", "CoffeeMate-updater")
         .timeout(Duration::from_secs(300))
         .call()
         .map_err(|e| format!("다운로드 실패: {e}"))?;

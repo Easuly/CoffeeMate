@@ -1,4 +1,4 @@
-# GitHub의 Windows 서버에서 DeskMate.exe(단일 실행 파일)를 빌드
+# GitHub의 Windows 서버에서 CoffeeMate.exe(단일 실행 파일)를 빌드
 name: build-exe
 on:
   push:
@@ -15,10 +15,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Set version (0.3.빌드번호)
+      - name: Set version (0.4.빌드번호)
         shell: pwsh
         run: |
-          $v = "0.3.${{ github.run_number }}"
+          $v = "0.4.${{ github.run_number }}"
           $c = Get-Content src-tauri/Cargo.toml -Raw
           $c = [regex]::Replace($c, '(?m)^version = ".*"$', "version = `"$v`"")
           Set-Content src-tauri/Cargo.toml $c -NoNewline
@@ -29,15 +29,20 @@ jobs:
       - name: Build
         working-directory: src-tauri
         run: cargo build --release
+      - name: Legacy copy for DeskMate 0.3 auto-update
+        shell: pwsh
+        run: Copy-Item src-tauri/target/release/CoffeeMate.exe src-tauri/target/release/DeskMate.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: DeskMate
-          path: src-tauri/target/release/DeskMate.exe
+          name: CoffeeMate
+          path: src-tauri/target/release/CoffeeMate.exe
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
-          name: DeskMate v${{ env.VERSION }}
-          body: DeskMate.exe 하나만 받아서 실행하면 돼요. (Windows 10/11)
-          files: src-tauri/target/release/DeskMate.exe
+          name: CoffeeMate v${{ env.VERSION }}
+          body: CoffeeMate.exe 하나만 받아서 실행하면 돼요. (Windows 10/11) · DeskMate.exe는 예전 버전 자동 업데이트용 같은 파일이에요.
+          files: |
+            src-tauri/target/release/CoffeeMate.exe
+            src-tauri/target/release/DeskMate.exe
           make_latest: true
