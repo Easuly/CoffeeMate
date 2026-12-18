@@ -33,7 +33,7 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 
 ### 0.4 - 2026-12-18
 
-- Renamed from DeskMate to CoffeeMate. Your character and settings carry over, and DeskMate 0.3 updates itself to CoffeeMate.
+- Renamed from DeskMate to CoffeeMate. Your character and settings carry over.
 
 ### 0.3.3 - 2026-12-18
 

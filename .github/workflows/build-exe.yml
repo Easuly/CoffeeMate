@@ -29,9 +29,6 @@ jobs:
       - name: Build
         working-directory: src-tauri
         run: cargo build --release
-      - name: Legacy copy for DeskMate 0.3 auto-update
-        shell: pwsh
-        run: Copy-Item src-tauri/target/release/CoffeeMate.exe src-tauri/target/release/DeskMate.exe
       - uses: actions/upload-artifact@v4
         with:
           name: CoffeeMate
@@ -41,8 +38,6 @@ jobs:
         with:
           tag_name: v${{ env.VERSION }}
           name: CoffeeMate v${{ env.VERSION }}
-          body: CoffeeMate.exe 하나만 받아서 실행하면 돼요. (Windows 10/11) · DeskMate.exe는 예전 버전 자동 업데이트용 같은 파일이에요.
-          files: |
-            src-tauri/target/release/CoffeeMate.exe
-            src-tauri/target/release/DeskMate.exe
+          body: CoffeeMate.exe 하나만 받아서 실행하면 돼요. (Windows 10/11)
+          files: src-tauri/target/release/CoffeeMate.exe
           make_latest: true

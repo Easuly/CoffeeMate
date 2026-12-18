@@ -4,7 +4,6 @@
 
 - Renamed from DeskMate to CoffeeMate (app, window titles, executable, repository).
 - Characters and settings are kept: the internal app identifier and storage keys are unchanged.
-- Releases also ship `DeskMate.exe` (same file) so DeskMate 0.3 clients update themselves to CoffeeMate.
 - The updater replaces the running executable under whatever file name it has.
 
 ## 0.3.3 - 2026-12-18
