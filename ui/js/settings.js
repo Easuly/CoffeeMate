@@ -1,7 +1,7 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile } from "./store.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink } from "./store.js";
 import { openMaskEditor } from "./maskeditor.js";
 import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 import { workStatus, todayEnd, fmtOffset, COMMENTS } from "./status.js";
@@ -99,7 +99,7 @@ for (const [d, label] of DAY_ORDER) {
 let sessionOffset = 0;   // 캐릭터 창이 알려주는 이번 실행 동안의 조정값
 function updateNow() {
   const c = { ...cfg, _offset: sessionOffset };
-  $("nowStatus").textContent = workStatus(c).bubble;
+  $("nowStatus").textContent = cfg.work_enabled === false ? "근무 시간 기능이 꺼져 있어요" : workStatus(c).bubble;
   $("offRow").hidden = !sessionOffset;
   if (sessionOffset) $("offText").textContent = `이번 실행 동안만 퇴근 ${todayEnd(c)} (기본 ${cfg.work_end}보다 ${fmtOffset(sessionOffset)})`;
 }
@@ -157,6 +157,7 @@ async function importImage(file) {
     const orig = E.ensureMinSize(E.imageToCanvas(await E.loadImage(url), 1024));
     const res = await analyze(orig);
     await saveCharacter(res.base, res.rig);
+    forgetLibraryLink(); libCurrent = null; renderLibrary();   // 새 그림은 아직 보관함에 없음
     await saveSource(orig);
     await saveCanvas("editsrc", orig); await saveCanvas("cleaned", res.cleaned);
     step("fit", "ok");
@@ -309,7 +310,7 @@ $("btnClear").onclick = async () => {
 };
 
 // ── 캐릭터 보관함 ──
-let libCurrent = null;   // 지금 쓰는 캐릭터가 보관함의 어느 칸인지
+let libCurrent = currentLibraryId();   // 지금 쓰는 캐릭터가 보관함의 어느 칸인지
 async function renderLibrary() {
   const box = $("library"), lib = await listLibrary();
   box.innerHTML = "";
@@ -324,9 +325,9 @@ async function renderLibrary() {
       try {
         if (!a) {   // 바꿔 끼우기
           busy(true, "캐릭터 불러오는 중…");
-          await loadFromLibrary(it.id); libCurrent = it.id;
+          const kept = await loadFromLibrary(it.id); libCurrent = it.id;
           const ch = await loadCharacter(); if (ch) setCharacter(ch.base, ch.rig);
-          $("libNote").textContent = `'${it.name}'(으)로 바꿨어요.`;
+          $("libNote").textContent = `'${it.name}'(으)로 바꿨어요.` + (kept ? ` 쓰던 캐릭터는 '${kept.name}'(으)로 저장해 뒀어요.` : "");
         } else if (a === "rename") {
           const nm = el.querySelector(".nm"); nm.contentEditable = "true"; nm.focus();
           document.getSelection().selectAllChildren(nm);
@@ -334,6 +335,8 @@ async function renderLibrary() {
           nm.onblur = done; nm.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); nm.blur(); } if (ev.key === "Escape") { nm.textContent = it.name; nm.blur(); } };
           return;
         } else if (a === "update") {
+          const btn = e.target.closest("button");   // 저장된 걸 덮어쓰는 일이라 두 번 눌러야 함
+          if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = "덮어쓰기?"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "⟳"; }, 3000); return; }
           await saveToLibrary(it.name, it.id); libCurrent = it.id; $("libNote").textContent = `'${it.name}'을(를) 지금 캐릭터로 덮어썼어요.`;
         } else if (a === "export") {
           downloadBlob(await exportCharacter(it.id, it.name), `${it.name}.coffeemate`); $("libNote").textContent = `'${it.name}.coffeemate' 파일로 내보냈어요 (다운로드 폴더).`;
@@ -391,6 +394,8 @@ function setCharacter(b, r) {
   syncEyeUI();
 }
 function rebuildPuppets() {
+  for (const { p } of galleryPups) p.dispose(false);
+  previewPup?.dispose(false); puppet?.dispose(); puppet = null;
   const g = $("gallery"); g.innerHTML = ""; galleryPups = []; previewPup = null; overlay = null;
   if (!base || !rig) { $("rigInfo").textContent = "먼저 '캐릭터'에서 이미지를 넣어주세요."; return; }
   puppet = new E.Puppet(base, rig);
@@ -596,7 +601,7 @@ $("findApp").onclick = () => {
   if (!rig || !base) return;
   ensurePaint(); pushUndo();
   const r = E.findAppendages(base, rig, rig.face, paintArr);
-  if (!r || !r.paint) { paintUndo.pop(); $("appNote").textContent = "귀나 꼬리로 보이는 곳을 못 찾았어요. 🖌·👆로 직접 지정해 주세요."; return; }
+  if (!r || !r.paint) { paintUndo.pop(); $("appNote").textContent = "귀나 꼬리로 보이는 곳을 못 찾았어요. '귀'·'꼬리' 붓으로 직접 칠해 주세요."; return; }
   paintArr = r.paint; commitPaint();
   $("appNote").textContent = `귀 ${r.ears}개${r.tail ? ", 꼬리 1개" : ""}를 찾았어요. 틀리면 되돌리기나 '자동(지우개)'로 지워주세요.`;
 };
@@ -700,6 +705,8 @@ $("pvReplay").onclick = replayPreview;
 channel.onmessage = ev => {
   if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); syncInputs(); }
   if (ev.data?.type === "offset") { sessionOffset = ev.data.min || 0; updateNow(); }
+  // 캐릭터 창 메뉴에서 캐릭터를 바꿨으면 여기도 같은 캐릭터로 (예전 캐릭터를 고치다 덮어쓰지 않게)
+  if (ev.data?.type === "character" && !stroking) loadCharacter().then(ch => { libCurrent = currentLibraryId(); setCharacter(ch?.base || null, ch?.rig || null); renderLibrary(); });
 };
 channel.postMessage({ type: "offset?" });
 

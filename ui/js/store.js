@@ -92,11 +92,28 @@ export async function clearCharacter() {
   await idbDel("source");
   await idbDel("editsrc");
   await idbDel("cleaned");
-  localStorage.removeItem(RIG_KEY);
+  localStorage.removeItem(RIG_KEY); localStorage.removeItem("deskmate.libcur");
   channel.postMessage({ type: "character" });
 }
 // ── 캐릭터 보관함: 여러 캐릭터를 저장해두고 바꿔 끼우기 / 파일로 내보내기 ──
 const CHAR_KEYS = ["base", "source", "editsrc", "cleaned"];
+const CUR_KEY = "deskmate.libcur";   // 지금 캐릭터가 보관함의 어느 칸에서 왔는지
+export const currentLibraryId = () => localStorage.getItem(CUR_KEY);
+export const forgetLibraryLink = () => localStorage.removeItem(CUR_KEY);   // 새 그림을 넣었을 때
+/** 바꾸기 전에: 지금 캐릭터가 보관함에 그대로 없으면(안 저장했거나 저장 뒤 고쳤으면) 자동으로 저장해 둠 → 잃어버리지 않게 */
+async function preserveCurrent() {
+  const cur = await snapshotCurrent();
+  if (!cur.base || !cur.rig) return null;
+  const id = currentLibraryId(), lib = await listLibrary(), from = id && lib.find(x => x.id === id);
+  if (from) {
+    const s = await idbGet("lib:" + id).catch(() => null);
+    if (s && s.base === cur.base && JSON.stringify(s.rig) === JSON.stringify(cur.rig)) return null;
+  }
+  return saveToLibrary(from ? `${from.name} (수정본)`.slice(0, 30) : "자동 저장");
+}
+const isPng = v => typeof v === "string" && v.startsWith("data:image/png;base64,") && v.length < 40e6;
+const JOINT_NAMES = ["head", "neck", "pelvis", "l_shoulder", "l_elbow", "l_hand", "r_shoulder", "r_elbow", "r_hand", "l_hip", "l_knee", "l_foot", "r_hip", "r_knee", "r_foot"];
+const validRig = r => r && typeof r === "object" && r.joints && JOINT_NAMES.every(j => Array.isArray(r.joints[j]) && r.joints[j].length === 2 && r.joints[j].every(Number.isFinite));
 export async function listLibrary() { return (await idbGet("library").catch(() => null)) || []; }
 async function snapshotCurrent() {
   const snap = { rig: JSON.parse(localStorage.getItem(RIG_KEY) || "null") };
@@ -119,6 +136,7 @@ export async function saveToLibrary(name, id = null) {
   const i = lib.findIndex(x => x.id === id);
   if (i >= 0) lib[i] = item; else lib.push(item);
   await idbSet("library", lib);
+  localStorage.setItem(CUR_KEY, id);
   return item;
 }
 async function applySnapshot(snap) {
@@ -129,10 +147,14 @@ async function applySnapshot(snap) {
 export async function loadFromLibrary(id) {
   const snap = await idbGet("lib:" + id);
   if (!snap) throw new Error("저장된 캐릭터를 찾지 못했어요");
+  const kept = id === currentLibraryId() ? null : await preserveCurrent();
   await applySnapshot(snap);
+  localStorage.setItem(CUR_KEY, id);
+  return kept;   // 자동으로 저장해 둔 칸(없으면 null)
 }
 export async function deleteFromLibrary(id) {
   await idbDel("lib:" + id);
+  if (currentLibraryId() === id) localStorage.removeItem(CUR_KEY);
   await idbSet("library", (await listLibrary()).filter(x => x.id !== id));
 }
 export async function renameInLibrary(id, name) {
@@ -147,11 +169,16 @@ export async function exportCharacter(id = null, name = "캐릭터") {
 }
 /** 캐릭터 파일 불러오기 → 지금 캐릭터로 쓰고 보관함에도 추가 */
 export async function importCharacterFile(file) {
-  const data = JSON.parse(await file.text());
-  if (data.app !== "CoffeeMate" || !data.base || !data.rig) throw new Error("CoffeeMate 캐릭터 파일이 아니에요");
-  const snap = { rig: data.rig }; for (const k of CHAR_KEYS) snap[k] = data[k] || null;
+  if (file.size > 80e6) throw new Error("파일이 너무 커요");
+  let data; try { data = JSON.parse(await file.text()); } catch { throw new Error("CoffeeMate 캐릭터 파일이 아니에요"); }
+  // 남이 준 파일일 수 있으니 내용 확인: 그림은 파일 안에 든 PNG만(바깥 주소 금지), 관절은 숫자만
+  if (data?.app !== "CoffeeMate" || !isPng(data.base) || !validRig(data.rig)) throw new Error("CoffeeMate 캐릭터 파일이 아니거나 손상됐어요");
+  const snap = { rig: data.rig }; for (const k of CHAR_KEYS) snap[k] = isPng(data[k]) ? data[k] : null;
+  await loadImage(snap.base);   // 그림이 실제로 열리는지
+  await preserveCurrent();
   await applySnapshot(snap);
-  return saveToLibrary(data.name || file.name.replace(/\.[^.]+$/, ""));
+  localStorage.removeItem(CUR_KEY);
+  return saveToLibrary(String(data.name || file.name.replace(/\.[^.]+$/, "")).slice(0, 30));
 }
 
 /** 저장된 캐릭터 → { base: 512 캔버스, rig } 또는 null */

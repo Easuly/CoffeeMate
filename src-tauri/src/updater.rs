@@ -19,6 +19,8 @@ pub fn is_newer(remote: &str, local: &str) -> bool {
 pub struct Release {
     pub version: String,
     pub url: String,
+    /// GitHub가 알려주는 파일 지문(sha256, 16진수). 없을 수도 있음
+    pub sha256: Option<String>,
 }
 
 /// 새 버전이 있으면 Some, 최신이면 None
@@ -35,17 +37,21 @@ pub fn check() -> Result<Option<Release>, String> {
     if !is_newer(&tag, current()) {
         return Ok(None);
     }
-    let url = body["assets"]
+    let asset = body["assets"]
         .as_array()
         .and_then(|a| {
             a.iter()
                 .find(|x| x["name"] == "CoffeeMate.exe")
                 .or_else(|| a.iter().find(|x| x["name"] == "DeskMate.exe"))
         })
-        .and_then(|x| x["browser_download_url"].as_str())
-        .ok_or("릴리스에 CoffeeMate.exe가 없어요")?
-        .to_string();
-    Ok(Some(Release { version: tag.trim_start_matches('v').to_string(), url }))
+        .ok_or("릴리스에 CoffeeMate.exe가 없어요")?;
+    let url = asset["browser_download_url"].as_str().ok_or("다운로드 주소 없음")?.to_string();
+    // 우리 저장소의 릴리스 파일만 받음 (엉뚱한 주소에서 실행 파일을 받지 않게)
+    if !url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) {
+        return Err("업데이트 주소가 올바르지 않아요".into());
+    }
+    let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_lowercase());
+    Ok(Some(Release { version: tag.trim_start_matches('v').to_string(), url, sha256 }))
 }
 
 fn exe_paths() -> Result<(PathBuf, PathBuf, PathBuf), String> {
@@ -95,6 +101,14 @@ pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
     // 받은 파일이 Windows 실행 파일인지 확인 (MZ 헤더)
     if bytes.len() < 1_000_000 || &bytes[..2] != b"MZ" {
         return Err("받은 파일이 올바른 실행 파일이 아니에요".into());
+    }
+    // 받은 파일이 GitHub에 올라간 것과 똑같은지(깨지거나 바뀌지 않았는지) 지문으로 확인
+    if let Some(want) = &rel.sha256 {
+        use sha2::{Digest, Sha256};
+        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        if &got != want {
+            return Err("받은 파일이 손상됐어요 (지문 불일치)".into());
+        }
     }
     fs::write(&new, &bytes).map_err(|e| format!("저장 실패(폴더 쓰기 권한 확인): {e}"))?;
     let _ = fs::remove_file(&old);

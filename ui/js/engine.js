@@ -1,4 +1,4 @@
-import { buildMesh, Deformer, renderMesh, glAvailable } from "./deform.js";
+import { buildMesh, Deformer, renderMesh, glAvailable, dropTextures } from "./deform.js";
 // CoffeeMate 엔진: 배경 제거 → 부위 인식(관절) → 부위 분할 → 실시간 관절 애니메이션
 export const CANVAS = 512;
 export const VIEW = 620;
@@ -1560,6 +1560,13 @@ export class Puppet {
       catch (e) { console.warn("그물 만들기 실패, 조각 방식으로", e); S.mesh = null; }
     }
     return S.mesh;
+  }
+
+  /** 그래픽 메모리 반납 (캐릭터를 바꾸거나 다시 만들 때). own=false면 복제본: 자기 변형 캐시만 */
+  dispose(own = true) {
+    const list = Object.values(this.warpCache || {}).map(w => w.c);
+    if (own) for (const P of Object.values(this.parts || {})) list.push(P.canvas);
+    dropTextures(list);
   }
 
   initReact() {

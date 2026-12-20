@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.x - 2026-12-20
+
+Full review.
+
+- Switching characters can no longer lose one: if the character in use is not in the library, or was edited after it was saved, it is saved automatically ("자동 저장" / "name (수정본)") before the switch. Overwriting a saved character now needs two clicks.
+- Switching the character from the right-click menu also updates an open settings window, so edits are never applied to the previous character.
+- Graphics memory is released when a character is rebuilt or replaced (painting parts rebuilt the character on every stroke and its textures piled up).
+- Character files are checked on import: only embedded PNG images and numeric joints are accepted, so a file from someone else cannot make the app load outside addresses.
+- Updater: only downloads from this repository's release address and verifies the SHA-256 that GitHub publishes for the file before replacing the exe.
+- With work hours turned off, changing any setting no longer brings back an empty leave-time tag; the Work hours tab shows that the feature is off.
+
 ## 0.4.x - 2026-12-18 (14)
 
 - Custom phrases now show up reliably: they are saved while typing (no need to leave the box), applied immediately to the character, and shown on hover together with the remaining time instead of being replaced by the status text. The phrase is chosen once per pose so it no longer flickers on every hover.

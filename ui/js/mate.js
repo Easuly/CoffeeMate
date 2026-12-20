@@ -66,7 +66,9 @@ async function placeFirstTime() {
 // ── 캐릭터 ──
 async function loadPuppet() {
   const ch = await loadCharacter();
+  puppet?.dispose();   // 예전 캐릭터의 그래픽 메모리 반납
   puppet = ch ? new Puppet(ch.base, ch.rig) : null;
+  poseLine = "";
   globalThis.__cmPuppet = puppet;   // 진단용
   root.classList.toggle("empty", !puppet);
   if (puppet) nextPose(false, true);
@@ -102,6 +104,8 @@ function showBubble(text = "", seconds = 5) {
   setTimeout(refreshText, seconds * 1000 + 60);
 }
 function refreshText(force = false) {
+  // 퇴근 시간 표시 끄기 / 근무 기능 꺼짐 (캐릭터가 아직 없을 때도 적용)
+  tag.style.display = cfg.show_tag === false || cfg.work_enabled === false ? "none" : "";
   if (updatingText) { bubble.textContent = updatingText; bubble.classList.add("show"); return; }
   if (!puppet) { bubble.textContent = ONBOARD; bubble.classList.add("show"); return; }
   const st = workStatus(cfg);
@@ -112,7 +116,6 @@ function refreshText(force = false) {
       else nextPose(false);
     }
   }
-  tag.style.display = cfg.show_tag === false || st.state === "free" ? "none" : "";   // 퇴근 시간 표시 끄기 / 근무 기능 꺼짐
   tagText.textContent = st.tag;
   tagText.classList.toggle("changed", !!sessionOffset);   // 시간을 바꾼 동안엔 노란 글씨
   $("adjTime").textContent = todayEnd(withOffset());
@@ -334,7 +337,6 @@ function applyConfig() {
   cfg = loadConfig();
   if (puppet) poseLine = commentFor(puppet.pose);   // 문구를 바꿨으면 바로 반영
   layout(); restartPoseTimer(); refreshText();
-  tag.style.display = cfg.show_tag === false ? "none" : "";
 }
 channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();

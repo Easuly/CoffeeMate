@@ -313,7 +313,9 @@ function initGL() {
     const loc = n => gl.getUniformLocation(prog, n);
     GL = { c, gl, prog, aPos: gl.getAttribLocation(prog, "aPos"), aRest: gl.getAttribLocation(prog, "aRest"),
       uSize: loc("uSize"), uV: loc("uV"), uVt: loc("uVt"), uTex: loc("uTex"),
-      posBuf: gl.createBuffer(), restBuf: gl.createBuffer(), idxBuf: gl.createBuffer(), tex: new WeakMap() };
+      posBuf: gl.createBuffer(), restBuf: gl.createBuffer(), idxBuf: gl.createBuffer(), tex: new WeakMap(),
+      // 캔버스가 버려지면 그 텍스처도 GPU에서 지움 (칠할 때마다 캐릭터를 다시 만들어도 메모리가 안 쌓이게)
+      reg: typeof FinalizationRegistry !== "undefined" ? new FinalizationRegistry(t => { try { gl.deleteTexture(t); } catch { /* 문맥이 이미 없어짐 */ } }) : null };
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return GL;
@@ -324,12 +326,18 @@ export const glAvailable = () => !!initGL();
 function texFor(G, canvas, dynamic) {
   const gl = G.gl;
   let t = G.tex.get(canvas);
-  if (!t) { t = gl.createTexture(); G.tex.set(canvas, t); dynamic = true; gl.bindTexture(gl.TEXTURE_2D, t);
+  if (!t) { t = gl.createTexture(); G.tex.set(canvas, t); G.reg?.register(canvas, t, canvas); dynamic = true; gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
   gl.bindTexture(gl.TEXTURE_2D, t);
   if (dynamic) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   return t;
+}
+
+/** 더 안 쓰는 캔버스들의 텍스처를 바로 지움 */
+export function dropTextures(canvases) {
+  const G = GL; if (!G) return;
+  for (const c of canvases) { const t = c && G.tex.get(c); if (!t) continue; G.gl.deleteTexture(t); G.tex.delete(c); G.reg?.unregister(c); }
 }
 
 /**
