@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (2)
+
+Recognition
+- Arms attached to the body are found from the lines drawn inside the body, and move gently.
+- Head and body of the same color (fluffy animals) are split using the eye position instead of treating everything as the head.
+- Gradient backgrounds are removed by following smooth color changes from the border.
+- Tail and ears follow whole color areas, so a roughly painted or partly detected tail no longer tears. Big areas such as the tail are no longer pulled into a nearby arm.
+- Brush option "inside the lines" (on by default): a stroke stays inside the color area where it started.
+- After importing an image the recognized parts are shown in color, and the Parts tab is highlighted with a hint that fades when clicked.
+- Side-facing drawings are reported in the rigging score. The mouth is located and moves while the character speaks.
+- Arms hanging along the body now get their shoulder at the top instead of the middle when joints are computed from paint.
+
+App
+- Buddies: show up to 4 saved characters at the same time (👯 in the library; right-click a buddy to dismiss it).
+- Reminders tab: water, stretching and daily "HH:MM text" reminders. The character hops and shows the bubble even when bubbles are off.
+- Four new poses: wave, thinking, dancing, bow.
+- Library tidy: only the 5 newest automatic saves are kept. Character files can be dropped onto the image area.
+- Update checks: 1 minute after start, then after 10 minutes, 30 minutes and 1 hour; after that no more checks that day. Manual check is always available.
+- Background editor: middle-button panning no longer gets taken over by the browser's auto-scroll, and panning can start outside the image.
+- "Motion" is now called "Run animation". Drawing continues from a timer if the browser pauses frame callbacks.
+
 ## 0.4.x - 2026-12-22
 
 - Background editor: zoom with the mouse wheel (around the cursor) or the −/+/fit buttons, pan with right or middle drag or Space+drag, press 0 to fit. The pen stays the same size on screen, so zooming in gives finer strokes.

@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-22
+
+- Better recognition (attached arms, one-color animals, gradient backgrounds), buddies, reminders, four new poses, and zoom in the background editor.
+
 ### 0.4.x - 2026-12-18 (13)
 
 - Save and switch characters, export them as files, resize with Ctrl + wheel, and poses that never get cut off.

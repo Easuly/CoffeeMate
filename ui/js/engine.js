@@ -6,6 +6,7 @@ export const VIEW = 620;
 export const POSES = [
   ["idle", "기본"], ["computer", "컴퓨터"], ["coffee", "커피"], ["stretch", "기지개"],
   ["sleepy", "졸음"], ["lying", "드러눕기"], ["celebrate", "퇴근!"],
+  ["wave", "인사"], ["think", "생각 중"], ["dance", "신남"], ["bow", "꾸벅"],
 ];
 export const POSE_KEYS = POSES.map(p => p[0]);
 export const POSE_LABEL = Object.fromEntries(POSES);
@@ -143,6 +144,23 @@ export function removeBackground(src, tol = 40) {
       return isBg;
     };
     let isBg = fill(null);
+    // 그라데이션 배경: 테두리가 많이 남았으면(색 기준으로 못 지움) 색이 '부드럽게 이어지는 곳'만 따라가며 지움
+    {
+      let left = 0; for (const i of border) if (!isBg[i]) left++;
+      if (left / border.length > 0.3) {
+        const g2 = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0, cnt = 0;
+        const seed = i => { if (!g2[i]) { g2[i] = 1; q[qt++] = i; } };
+        for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+        for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+        const grow = (i, j) => { if (!g2[j] && step3(i, j) <= 5) { g2[j] = 1; q[qt++] = j; } };
+        while (qh < qt) {
+          const i = q[qh++], x = i % w, y = (i / w) | 0; cnt++;
+          if (x > 0) grow(i, i - 1); if (x < w - 1) grow(i, i + 1); if (y > 0) grow(i, i - w); if (y < h - 1) grow(i, i + w);
+        }
+        const fgFrac = 1 - cnt / n;
+        if (fgFrac > 0.04 && fgFrac < 0.8) isBg = g2;   // 캐릭터가 적당히 남았을 때만 채택
+      }
+    }
     // 선 그림 판단: 남은 부분이 자기 영역(bbox)에 비해 듬성듬성하면 선으로만 그린 그림
     let x0 = w, y0 = h, x1 = -1, y1 = -1, fg = 0;
     for (let i = 0; i < n; i++) if (!isBg[i]) { fg++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -446,6 +464,7 @@ export function assessRig(base, rig, { cutOff = false } = {}) {
   const opaque = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < P.W && y < P.H && P.a[y * P.W + x]; };
   if (rig.head_only) { score -= 25; issues.push("얼굴(머리)만 있는 그림이에요 — '몸 만들어 붙이기'로 이 PC에서 바로 몸을 만들 수 있어요"); }
   if (rig.has_arms === false) { score -= 30; issues.push("팔을 찾지 못했어요"); }
+  else if (rig.soft_arms) { score -= 10; issues.push("팔이 몸에 붙어 있어서 몸 안쪽 선을 보고 팔을 어림했어요 — 어긋나면 '부위 인식'에서 팔을 칠해 주세요"); }
   else {
     // 아랫팔에서 몸 쪽으로 조금 떨어진 곳이 비어 있으면 팔이 몸에서 떨어진 것
     const seg = segment(base, rig);
@@ -463,6 +482,7 @@ export function assessRig(base, rig, { cutOff = false } = {}) {
   if (rig.has_legs === false) { score -= 20; issues.push("다리가 안 보이거나 서로 붙어 있어요"); }
   if (H / Math.max(1, Wd) < 1.1) { score -= 15; issues.push("전신이 다 나온 그림이 아닌 것 같아요"); }
   if (Math.abs(J.neck[0] - J.pelvis[0]) / Math.max(1, H) > 0.1) { score -= 15; issues.push("몸이 기울었거나 옆을 보고 있어요"); }
+  if (rig.side) { score -= 10; issues.push("옆을 보는 그림 같아요 — 가려진 쪽 팔다리는 없는 것으로 두고, 보이는 쪽만 칠해서 지정하면 돼요"); }
   if (cutOff) { score -= 15; issues.push("그림 가장자리에서 캐릭터가 잘려 있어요"); }
   return { score: Math.max(0, score), issues };
 }
@@ -739,6 +759,22 @@ export function segment(base, rig) {
       labels[i] = PARTS.indexOf(d0 <= d1 ? ch[0] : ch[1]);
     }
   }
+  // 큰 색 면 지키기: 팔다리 관절이 하나도 들어 있지 않은 큰 면(꼬리·머리·몸통)의 가장자리가
+  // 가까운 팔다리로 딸려가지 않게 (꼬리 아래쪽이 팔로 잡히던 문제)
+  if (rig.snap !== false && limbs.length) {
+    const R = regionsOf(base), total = R.regs.reduce((a, r) => a + r.n, 0);
+    const host = new Set();
+    for (const p of limbs) for (const jn of LIMB_SEG[p]) {
+      const a = J[LIMB_SEG[p][0]], b = J[LIMB_SEG[p][1]];
+      for (const pt of [J[jn], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]) { const id = regionNear(R, pt[0], pt[1], 5); if (id >= 0) host.add(id); }
+    }
+    const T = PARTS.indexOf("torso");
+    for (let i = 0; i < N; i++) {
+      const l = labels[i]; if (l < 2 || l > 9) continue;   // 팔다리만
+      const id = R.own[i]; if (id < 0 || host.has(id) || R.regs[id].n < 0.06 * total) continue;
+      labels[i] = ((i / W) | 0) < J.neck[1] ? 1 : T;
+    }
+  }
   // 직접 칠한 부위 적용
   const paint = decodePaint(rig.paint);
   const painted = new Set();
@@ -762,6 +798,23 @@ export function segment(base, rig) {
     for (const p of painted) if (LIMB_SEG[p] && !limbs.includes(p)) limbs.push(p);
   }
   // 귀·꼬리: 붙어 있는 곳(머리·몸과 맞닿은 픽셀들의 가운데)을 회전 중심으로
+  // 꼬리·귀는 색 면 단위로 통째로: 면의 절반 넘게 꼬리(귀)면 그 면 전체를 꼬리(귀)로
+  // → 칠하다 조금 남긴 곳이나 자동 인식이 잘라먹은 곳 때문에 꼬리가 끊기거나 찢어지지 않게
+  if (rig.snap !== false) {
+    const R = regionsOf(base), cnt = new Map(), tot = new Map();
+    const EX = [PARTS.indexOf("tail"), PARTS.indexOf("l_ear"), PARTS.indexOf("r_ear")];
+    for (let i = 0; i < N; i++) {
+      const id = R.own[i]; if (id < 0 || labels[i] < 0) continue;
+      tot.set(id, (tot.get(id) || 0) + 1);
+      const k = EX.indexOf(labels[i]); if (k < 0) continue;
+      let c = cnt.get(id); if (!c) cnt.set(id, c = [0, 0, 0]);
+      c[k]++;
+    }
+    const win = new Map();
+    for (const [id, c] of cnt) { const k = c.indexOf(Math.max(...c)); if (tot.get(id) >= 30 && c[k] / tot.get(id) > 0.4) win.set(id, EX[k]); }
+    if (win.size) for (let i = 0; i < N; i++) { const l = win.get(R.own[i]); if (l !== undefined && labels[i] >= 0) labels[i] = l; }
+  }
+
   const pivots = {};
   for (const [p, parentTest, near] of [["l_ear", l => l === 1, J.head], ["r_ear", l => l === 1, J.head], ["tail", l => l !== 12 && l >= 0, J.pelvis]]) {
     const pi = PARTS.indexOf(p);
@@ -943,12 +996,25 @@ export function refineByFace(base, rig, face, R = flatRegions(base)) {
     else if (bottom >= 0 && y - bottom > 14) break;
   }
   if (bottom < 0) return false;
-  const neckWrong = J.neck[1] < my + er * 2.5 || J.neck[1] < bottom - 0.18 * Fh;
+  // 머리와 몸이 같은 색으로 이어진 캐릭터(털 동물 등): 얼굴 면이 발끝까지 내려가므로,
+  // 눈 위치로 얼굴 길이를 어림해서 거기까지만 머리로 봄 (보통 눈은 얼굴의 55~60% 높이)
+  const bbAll = alphaBBox(base);
+  if (bbAll && reg.y1 > bbAll[3] - 0.12 * (bbAll[3] - bbAll[1]) && bottom > reg.y0 + (my - reg.y0) * 1.8) {
+    bottom = Math.round(reg.y0 + (my - reg.y0) * 1.8);
+    rig.one_color = true;
+  }
+  const neckWrong = rig.one_color || J.neck[1] < my + er * 2.5 || J.neck[1] < bottom - 0.18 * Fh;
   if (!neckWrong) return false;
   const oldNeck = J.neck;
   J.neck = [Math.round(mx * 10) / 10, bottom];
   J.head = [Math.round(mx * 10) / 10, Math.round(((reg.y0 + bottom) / 2) * 10) / 10];
   const bb = alphaBBox(base), foot = bb ? bb[3] : W;
+  if (rig.one_color) {   // 몸통도 눈 아래 세로선 기준으로 다시
+    J.pelvis = [J.neck[0], Math.round(J.neck[1] + (foot - J.neck[1]) * 0.6)];
+    const hw = (reg.x1 - reg.x0) * 0.22;
+    J.l_shoulder = [J.neck[0] - hw, J.neck[1] + 6]; J.r_shoulder = [J.neck[0] + hw, J.neck[1] + 6];
+    rig.has_arms = false; rig.has_legs = false;   // 색으로는 팔다리를 알 수 없음 → 아래에서 몸 안쪽 선으로 찾음
+  }
   const H = foot - J.neck[1];
   for (const s of ["l_shoulder", "r_shoulder"]) if (J[s][1] < J.neck[1] + 0.05 * H) J[s] = [J[s][0], J.neck[1] + 0.05 * H];
   if (J.pelvis[1] < J.neck[1] + 0.3 * H) J.pelvis = [J.pelvis[0], J.neck[1] + 0.55 * H];
@@ -1056,6 +1122,98 @@ export function refineArmsByRegions(base, rig, face, R = flatRegions(base)) {
 }
 
 
+
+/**
+ * 몸에 붙은 팔 찾기: 팔이 몸과 같은 색이라 실루엣으로는 안 보일 때,
+ * 몸 안쪽에 그려진 선(팔 윤곽)을 읽어서 그 바깥쪽 띠를 팔로 칠함.
+ * 반환: 칠하기 배열(없으면 null). rig의 팔 관절도 같이 맞춤.
+ */
+export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatRegions(base)) {
+  const W = CANVAS, J = rig.joints, bb = alphaBBox(base); if (!bb) return null;
+  const { data } = R, H = bb[3] - bb[1];
+  const B = regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 14);
+  if (B < 0) return null;
+  const axis = (J.neck[0] + J.pelvis[0]) / 2;
+  // 팔이 있을 만한 높이: 눈(또는 목) 아래 ~ 골반 조금 아래
+  const yTop = Math.max(J.neck[1], face ? Math.max(face.l[1], face.r[1]) + 3 * Math.max(face.l[3], face.r[3]) : 0);
+  const yBot = Math.min(bb[3] - 0.06 * H, J.pelvis[1] + 0.22 * H);
+  if (yBot - yTop < 0.1 * H) return null;
+  const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < W && data[(y * W + x) * 4 + 3] > 40;
+  const deep = (x, y, m) => solid(x - m, y) && solid(x + m, y) && solid(x, y - m) && solid(x, y + m);
+  const rowSpan = y => { let a = -1, b = -1; for (let x = bb[0]; x <= bb[2]; x++) if (R.own[y * W + x] === B) { if (a < 0) a = x; b = x; } return [a, b]; };
+  const m = Math.max(5, Math.round(H * 0.022));
+  const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);
+  const lIsLeft = J.l_shoulder[0] <= J.r_shoulder[0];
+  let found = 0;
+  for (const side of [-1, 1]) {
+    // 이쪽 절반에서 몸 안쪽 깊숙이 있는 선 픽셀 (실루엣 테두리·눈·볼 제외)
+    const pts = [];
+    for (let y = Math.round(yTop); y <= yBot; y++) {
+      const [a, b] = rowSpan(y); if (a < 0) continue;
+      const half = (b - a) / 2;
+      for (let x = a; x <= b; x++) {
+        const i = y * W + x;
+        if (R.rid[i] >= 0 || R.own[i] !== B || data[i * 4 + 3] < 200) continue;
+        const off = (x - axis) * side;
+        if (off < half * 0.3 || off > half * 0.93) continue;   // 가운데(입·배 무늬)와 바깥 테두리는 아님
+        if (!deep(x, y, m)) continue;
+        pts.push([x, y]);
+      }
+    }
+    if (pts.length < 14) continue;
+    const ys = pts.map(p => p[1]).sort((a, b) => a - b), xs = pts.map(p => p[0]).sort((a, b) => a - b);
+    const y0 = ys[Math.floor(ys.length * 0.05)], y1 = ys[Math.floor(ys.length * 0.95)];
+    if (y1 - y0 < 0.05 * H) continue;   // 세로로 뻗은 선이어야 팔
+    const xb = xs[Math.floor(xs.length * (side < 0 ? 0.8 : 0.2))];   // 선의 안쪽 끝 → 팔 띠의 경계
+    const code = BRUSH_CODE[(side < 0) === lIsLeft ? "l_arm" : "r_arm"];
+    const top = Math.max(Math.round(yTop), y0 - Math.round((y1 - y0) * 0.5)), bot = Math.min(Math.round(yBot), y1 + m);
+    let n = 0, sx = 0, sy = 0, hx = 0, hy = 0, hn = 0;
+    for (let y = top; y <= bot; y++) for (let x = bb[0]; x <= bb[2]; x++) {
+      const i = y * W + x;
+      if (R.own[i] !== B || (x - xb) * side < 0) continue;
+      if (paint[i] === BRUSH_CODE.eye) continue;
+      paint[i] = code; n++; sx += x; sy += y;
+      if (y > bot - (bot - top) * 0.25) { hx += x; hy += y; hn++; }
+    }
+    if (n < 60 || !hn) continue;
+    const s = (side < 0) === lIsLeft ? "l" : "r";
+    const sh = [xb, top + 2], hand = [hx / hn, hy / hn];
+    J[s + "_shoulder"] = sh.map(v => Math.round(v * 10) / 10);
+    J[s + "_hand"] = hand.map(v => Math.round(v * 10) / 10);
+    J[s + "_elbow"] = [(sh[0] + hand[0]) / 2, (sh[1] + hand[1]) / 2].map(v => Math.round(v * 10) / 10);
+    found++;
+  }
+  if (!found) return null;
+  rig.has_arms = true; rig.soft_arms = true;
+  return paint;
+}
+
+/** 옆을 보는 그림인지: 두 눈의 가운데가 얼굴 가운데에서 한쪽으로 많이 쏠림 */
+export function looksSideways(base, face, R = flatRegions(base)) {
+  if (!face) return false;
+  const mx = (face.l[0] + face.r[0]) / 2, my = (face.l[1] + face.r[1]) / 2;
+  const F = regionNear(R, mx, my + Math.max(face.l[3], face.r[3]) * 1.5, 12);
+  if (F < 0) return false;
+  const f = R.regs[F], fw = f.x1 - f.x0;
+  return fw > 20 && Math.abs(mx - (f.x0 + f.x1) / 2) / fw > 0.16;
+}
+
+/** 입 찾기: 두 눈 아래 가운데쯤의 선. 못 찾으면 눈 간격으로 어림 */
+export function findMouth(base, face, R = flatRegions(base)) {
+  if (!face || (face.l[0] === face.r[0] && face.l[1] === face.r[1])) return null;
+  const W = CANVAS, { data } = R;
+  const mx = (face.l[0] + face.r[0]) / 2, my = (face.l[1] + face.r[1]) / 2, d = Math.hypot(face.r[0] - face.l[0], face.r[1] - face.l[1]);
+  const er = Math.max(face.l[3], face.r[3]);
+  const x0 = Math.round(mx - d * 0.4), x1 = Math.round(mx + d * 0.4), y0 = Math.round(my + er * 1.3), y1 = Math.round(my + d * 0.95);
+  let n = 0, sx = 0, sy = 0;
+  for (let y = Math.max(0, y0); y <= Math.min(W - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
+    const i = y * W + x;
+    if (data[i * 4 + 3] > 200 && R.rid[i] < 0) { n++; sx += x; sy += y; }
+  }
+  const c = n >= 6 && n < (x1 - x0) * (y1 - y0) * 0.5 ? [sx / n, sy / n] : [mx, my + d * 0.55];
+  return [Math.round(c[0] * 10) / 10, Math.round(c[1] * 10) / 10, Math.max(5, d * 0.24)];
+}
+
 // ───────────────────────── 칠하기 = 부위 (칠한 대로 관절을 만듦) ─────────────────────────
 const LABEL_TO_BRUSH = { head: "head", torso: "torso", l_uarm: "l_arm", l_farm: "l_arm", r_uarm: "r_arm", r_farm: "r_arm",
   l_thigh: "l_leg", l_shin: "l_leg", r_thigh: "r_leg", r_shin: "r_leg", l_ear: "ear", r_ear: "ear", tail: "tail" };
@@ -1079,19 +1237,26 @@ export function rigFromPaint(base, rig, paint) {
   const cen = list => { let sx = 0, sy = 0; for (const i of list) { sx += i % W; sy += (i / W) | 0; } return [sx / list.length, sy / list.length]; };
   const r1 = v => Math.round(v * 10) / 10, pt = p => [r1(p[0]), r1(p[1])];
   // a 부위 픽셀 중 b 부위와 3px 안에 맞닿은 것들의 가운데
-  const border = (a, bs, cx = null) => {
+  // a 부위 픽셀 중 bs 부위와 맞닿은 곳. cx: 그 세로선 근처만(목), ref: 그 점에서 가까운 20%만(팔다리 뿌리)
+  const border = (a, bs, cx = null, ref = null) => {
     const set = new Uint8Array(N); for (const b of bs) for (const i of px[b] || []) set[i] = 1;
-    let sx = 0, sy = 0, n = 0;
-    // cx를 주면 그 세로선에 가까운 경계만 (목이 옆으로 쏠리지 않게)
     let band = Infinity;
     if (cx !== null) { let x0 = W, x1 = 0; for (const i of px[a] || []) { const x = i % W; if (x < x0) x0 = x; if (x > x1) x1 = x; } band = Math.max(6, (x1 - x0) * 0.2); }
+    const hits = [];
     for (const i of px[a] || []) {
       const x = i % W, y = (i / W) | 0; let hit = false;
       if (cx !== null && Math.abs(x - cx) > band) continue;
       for (let dy = -3; dy <= 3 && !hit; dy += 3) for (let dx = -3; dx <= 3 && !hit; dx += 3) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < W && set[yy * W + xx]) hit = true; }
-      if (hit) { sx += x; sy += y; n++; }
+      if (hit) hits.push([x, y]);
     }
-    return n >= 3 ? [sx / n, sy / n] : null;
+    if (hits.length < 3) return null;
+    let use = hits;
+    if (ref) {   // 몸 옆에 나란히 붙은 팔은 맞닿은 곳이 팔 전체 → 어깨(기준점에 가까운 쪽)만 뿌리로
+      hits.sort((p, q) => Math.hypot(p[0] - ref[0], p[1] - ref[1]) - Math.hypot(q[0] - ref[0], q[1] - ref[1]));
+      use = hits.slice(0, Math.max(3, Math.ceil(hits.length * 0.2)));
+    }
+    let sx = 0, sy = 0; for (const p of use) { sx += p[0]; sy += p[1]; }
+    return [sx / use.length, sy / use.length];
   };
   // 팔다리는 가장 큰 한 덩어리만 (멀리 튄 몇 픽셀이 손·발 위치를 망치지 않게)
   for (const c of [C.l_arm, C.r_arm, C.l_leg, C.r_leg]) {
@@ -1117,7 +1282,8 @@ export function rigFromPaint(base, rig, paint) {
   // 팔다리: 뿌리(몸통·머리와 맞닿은 곳) → 가장 먼 끝, 가운데쯤을 팔꿈치·무릎으로
   const limb = (code, root, mid, end) => {
     const list = px[code];
-    let r = border(code, [C.torso]) || border(code, [C.head]);
+    const isArm = code === C.l_arm || code === C.r_arm, ref = isArm ? J.neck : torso;
+    let r = border(code, [C.torso], null, ref) || border(code, [C.head], null, ref);
     if (!r) { let best = 1e9; for (const i of list) { const x = i % W, y = (i / W) | 0, d = Math.hypot(x - torso[0], y - torso[1]); if (d < best) { best = d; r = [x, y]; } } }
     let maxd = 0; for (const i of list) maxd = Math.max(maxd, Math.hypot(i % W - r[0], ((i / W) | 0) - r[1]));
     const far = [], midL = [];
@@ -1510,6 +1676,10 @@ export const POSE_SPEC = {
   sleepy: { head: 17, torso: 4, prop: "zz" },
   lying: { root: -90, head: 10, prop: "cushion" },
   celebrate: { arms: { l: [-140, -118], r: [-40, -62] }, legs: { l: [106, 98], r: [74, 82] }, lift: 0.07, prop: "confetti" },
+  wave: { arms: { r: [-35, -80] }, head: -5 },
+  think: { arms: { r: [70, -125] }, head: -8, torso: 2, prop: "dots" },
+  dance: { arms: { l: [165, -115], r: [15, -65] }, legs: { l: [100, 92], r: [80, 88] }, prop: "note" },
+  bow: { torso: 16, head: 12 },
 };
 const ROT_KEYS = ["root", "torso", "head", "l_uarm", "l_farm", "r_uarm", "r_farm", "l_thigh", "l_shin", "r_thigh", "r_shin", "l_ear", "r_ear", "tail"];
 // 귀는 머리 뒤, 꼬리는 몸 뒤에 그림 (뿌리가 가려져서 자연스러움)
@@ -1547,9 +1717,12 @@ export class Puppet {
     this.fromLayout = this.layout;
     // 눈: 저장된 값이 없으면(예전 캐릭터) 그 자리에서 찾음
     this.face = rig.face !== undefined ? rig.face : detectFace(base, this.seg);
+    this.mouth = rig.mouth !== undefined ? rig.mouth : (this.face ? findMouth(base, this.face) : null);
     this.shared = {};
     this.initReact();
   }
+  /** 말하는 동안 입 주변을 오물오물 */
+  talk(ms = 1800) { if (this.mouth && this.rig.talk !== false) this.talkUntil = performance.now() + ms; }
 
   /** 그물(모든 복제본이 공유). stretch=false거나 WebGL이 없으면 null */
   getMesh() {
@@ -1608,6 +1781,8 @@ export class Puppet {
         for (const k of keys) d[k] *= f;
         // 짧은 팔다리는 한 마디로: 팔꿈치·무릎을 굽히지 않고 통째로만 살짝 (단순한 캐릭터는 단순하게)
         if (f < 0.55) { d[keys[0]] += d[keys[1]] * 0.5; d[keys[1]] = 0; }
+        // 몸 안쪽 선으로 어림한 팔(몸에 붙은 팔)은 살짝만: 크게 벌리면 몸이 치마처럼 퍼짐
+        if (this.rig.soft_arms && keys[0].includes("arm")) { const g = Math.min(1, 0.05 / f); d[keys[0]] *= g; d[keys[1]] *= g; }
       };
       amp(`${side}_shoulder`, `${side}_elbow`, `${side}_hand`, [`${side}_uarm`, `${side}_farm`]);
       amp(`${side}_hip`, `${side}_knee`, `${side}_foot`, [`${side}_thigh`, `${side}_shin`]);
@@ -1710,6 +1885,24 @@ export class Puppet {
         o.head += 9 * nod * nod; break;
       }
       case "lying": breath *= 1.6; break;
+      case "wave":
+        if (A) { o.r_farm += 20 * Math.sin(t * 7); o.r_uarm += 4 * Math.sin(t * 7); }
+        o.head += 2 * Math.sin(t * 1.4); break;
+      case "think":
+        o.head += 3 * Math.sin(t * 0.6); o.torso += 1 * Math.sin(t * 0.6);
+        if (A) o.r_farm += 3 * Math.sin(t * 1.2);
+        break;
+      case "dance": {
+        const s = Math.sin(t * 4.2);
+        o.torso += 6 * s; o.head -= 4 * s; o.lift += 0.03 * Math.abs(Math.sin(t * 4.2));
+        if (A) { o.l_uarm += 16 * s; o.r_uarm += 16 * s; o.l_farm -= 10 * s; o.r_farm -= 10 * s; }
+        o.l_thigh += 5 * s; o.r_thigh += 5 * s;
+        break;
+      }
+      case "bow": {
+        const p = (t % 4) / 4, dip = p < 0.5 ? Math.sin(p * 2 * Math.PI) : 0;   // 4초마다 한 번 더 꾸벅
+        o.torso += 7 * Math.max(0, dip); o.head += 6 * Math.max(0, dip); break;
+      }
       case "celebrate": {
         const b = Math.abs(Math.sin(t * 3.2));
         o.lift += 0.045 * b;
@@ -1772,6 +1965,10 @@ export class Puppet {
     for (const p of DRAW_ORDER) {
       const P = this.parts[p]; if (!P) continue;
       const effs = this.effects.filter(e => e.part === p && (Math.abs(e.off[0]) + Math.abs(e.off[1]) + Math.abs(e.sq) * e.R > 0.3));
+      if (p === "head" && this.mouth && now < (this.talkUntil || 0)) {   // 말하는 입
+        const [ax, ay, r] = this.mouth, o = Math.abs(Math.sin(t * 13)) * Math.min(1, (this.talkUntil - now) / 250);
+        effs.push({ part: "head", ax, ay: ay + r * 0.2, R: r * 1.7, off: [0, r * 0.45 * o], sq: -0.9 * o });
+      }
       if (effs.length) { const wp = warpPart(this.warpCache[p] || (this.warpCache[p] = {}), P, effs); tex[p] = { canvas: wp.canvas, x0: P.x0 - wp.pad, y0: P.y0 - wp.pad, dynamic: true }; }
       else tex[p] = { canvas: P.canvas, x0: P.x0, y0: P.y0 };
     }
@@ -1873,7 +2070,7 @@ export class Puppet {
   /** 움직이는 중이면 계속 그려야 함 */
   busy() {
     const R = this.react;
-    return this.effects.length > 0 || !!this.deformer?.moving || [R.earL, R.earR, R.tail, R.head, R.squint, R.squash].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
+    return this.effects.length > 0 || performance.now() < (this.talkUntil || 0) || !!this.deformer?.moving || [R.earL, R.earR, R.tail, R.head, R.squint, R.squash].some(s => Math.abs(s.a) + Math.abs(s.v) > 0.05) || performance.now() < this.wagUntil;
   }
 
   // ── 눈 깜빡임 ──
@@ -2077,6 +2274,25 @@ function drawFrontProps(ctx, prop, I) {
         ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r0, hy + Math.sin(a) * r0); ctx.lineTo(hx + Math.cos(a) * r1, hy + Math.sin(a) * r1); ctx.stroke();
       }
     }
+  } else if (prop === "dots") {   // 생각 중: 머리 옆으로 떠오르는 점 세 개
+    const [hx, hy] = Jw.head, r0 = Math.max(2, I.headR * 0.09);
+    ctx.fillStyle = "#b9c4e6";
+    for (let i = 0; i < 3; i++) {
+      const on = I.motion ? ((t * 1.3) % 4) > i + 0.3 : true;
+      if (!on) continue;
+      const x = Math.min(I.size - r0 * 5, hx + I.headR * (0.75 + i * 0.32)), y = Math.max(r0 * 4, hy - I.headR * (0.75 + i * 0.3));
+      ctx.beginPath(); ctx.arc(x, y, r0 * (1 + i * 0.45), 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (prop === "note") {   // 신남: 음표
+    const [hx, hy] = Jw.head, s = Math.max(9, I.headR * 0.55);
+    ctx.fillStyle = "#ff8fb1"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `700 ${s}px "Segoe UI Symbol", "Segoe UI", sans-serif`;
+    for (const [i, ch] of ["♪", "♫"].entries()) {
+      const ph = I.motion ? (t * 0.6 + i * 0.5) % 1 : 0.3 + i * 0.3, side = i ? 1 : -1;
+      const x = Math.min(I.size - s, Math.max(s, hx + side * I.headR * (0.9 + 0.3 * ph))), y = Math.max(s, hy - I.headR * (0.3 + 0.9 * ph));
+      ctx.globalAlpha = 1 - ph * 0.8; ctx.fillText(ch, x + Math.sin(t * 3 + i) * 2, y);
+    }
+    ctx.globalAlpha = 1;
   } else if (prop === "zz") {
     const [hx, hy] = Jw.head;
     zz(ctx, hx + I.headR * 0.7, hy - I.headR * 0.4, I.headR * 0.9, t, I.size);

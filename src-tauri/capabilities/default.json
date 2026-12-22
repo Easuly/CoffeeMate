@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "캐릭터 창과 설정 창 권한",
-  "windows": ["mate", "settings"],
+  "windows": ["mate", "settings", "buddy-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

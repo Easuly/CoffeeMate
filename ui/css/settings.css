@@ -54,7 +54,7 @@ header p { margin: 0 0 18px; color: var(--ink-2); font-size: 13.5px; }
 .steps div.ok::before { content: "✓ "; }
 .status { font-size: 12.5px; color: var(--ink-2); min-height: 1.4em; margin: 10px 0 0 !important; }
 
-.gallery { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .pose { border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--glass-line); text-align: center; padding: 6px 4px 8px; cursor: pointer; transition: transform .15s, background .15s; }
 .pose:hover { transform: translateY(-2px); background: rgba(255,255,255,.08); }
 .pose canvas { width: 100%; aspect-ratio: 1; display: block; }
@@ -201,3 +201,20 @@ button.partRow.on { background: rgba(124,155,255,.22); box-shadow: inset 0 0 0 1
 .libEmpty { color: var(--ink-2); font-size: 13px; padding: 6px 2px; }
 .workOnly.off { opacity: .38; pointer-events: none; filter: grayscale(.6); }
 .sw.big { font-weight: 650; }
+
+/* 알림·친구·인식 미리보기 */
+.remindBox { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--hair); background: var(--field); color: var(--ink); font: inherit; resize: vertical; }
+.recogRow { align-items: center; gap: 10px; margin-top: 6px; }
+.snapSw { margin: 0 6px 0 0; font-size: 12.5px; white-space: nowrap; }
+.libItem .acts button.onb { background: linear-gradient(135deg, #6f8cff, #9a7cff); color: #fff; border-color: transparent; }
+.libItem.auto .nm { color: var(--ink-2); font-style: italic; }
+
+/* 그림을 넣은 뒤 '부위 인식' 탭 안내: 반짝이다가 누르면 스르륵 사라짐 */
+.nav { position: relative; }
+.nav.hint { color: var(--ink); background: rgba(124,155,255,.22); box-shadow: 0 0 0 2px rgba(124,155,255,.75), 0 0 18px rgba(124,155,255,.55); animation: navPulse 1.4s ease-in-out infinite; }
+.nav .hintTip { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); white-space: nowrap; z-index: 30; pointer-events: none;
+  background: linear-gradient(135deg, #6f8cff, #9a7cff); color: #fff; font-size: 12.5px; font-weight: 650; padding: 7px 11px; border-radius: 9px; box-shadow: 0 6px 18px rgba(0,0,0,.4); transition: opacity .6s; }
+.nav .hintTip::before { content: ""; position: absolute; right: 100%; top: 50%; margin-top: -6px; border: 6px solid transparent; border-right-color: #6f8cff; }
+.nav.hintOut { transition: box-shadow .6s, background .6s; animation: none; }
+.nav.hintOut .hintTip { opacity: 0; }
+@keyframes navPulse { 50% { box-shadow: 0 0 0 2px rgba(124,155,255,.35), 0 0 6px rgba(124,155,255,.25); } }

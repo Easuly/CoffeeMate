@@ -6,6 +6,7 @@ export const SETTINGS_HTML = `
     <button class="nav on" data-tab="character"><i>🖼</i>캐릭터</button>
     <button class="nav" data-tab="rig"><i>🦴</i>부위 인식</button>
     <button class="nav" data-tab="time"><i>⏰</i>근무 시간</button>
+    <button class="nav" data-tab="remind"><i>🔔</i>알림</button>
     <button class="nav" data-tab="bubble"><i>💬</i>말풍선</button>
     <button class="nav" data-tab="display"><i>✨</i>표시</button>
     <button class="nav" data-tab="ai"><i>🔑</i>온라인 AI</button>
@@ -32,6 +33,10 @@ export const SETTINGS_HTML = `
             <div data-step="bg">배경 지우기</div><div data-step="sil">실루엣·색 분석</div><div data-step="ai">로컬 AI 관절 인식</div><div data-step="fit">관절 다듬기</div>
           </div>
           <p class="status" id="charStatus"></p>
+          <div class="row recogRow" id="recogRow" hidden>
+            <label class="sw"><input type="checkbox" id="showRecog" checked><span></span>인식한 부위를 색으로 보기</label>
+            <button class="btn ghost small" id="goRig">틀린 곳 칠해서 고치기 →</button>
+          </div>
           <div class="assess" id="assess" hidden>
             <div class="assessHead"><span class="score" id="assessScore"></span><span id="assessLabel"></span></div>
             <ul id="assessIssues"></ul>
@@ -41,7 +46,7 @@ export const SETTINGS_HTML = `
         </div>
       </div>
       <div class="card">
-        <h3>저장한 캐릭터 <small>눌러서 바꿔 끼우기 · 파일로 내보내서 다른 PC로 옮길 수 있어요</small></h3>
+        <h3>저장한 캐릭터 <small>눌러서 바꿔 끼우기 · 👯 같이 띄우기(4마리까지) · 파일로 내보내서 다른 PC로 옮기기</small></h3>
         <div class="row libBar">
           <input type="text" id="libName" placeholder="이름 (비우면 '캐릭터 N')" maxlength="30">
           <button class="btn primary" id="libSave">💾 지금 캐릭터 저장</button>
@@ -76,6 +81,7 @@ export const SETTINGS_HTML = `
             <div class="row brushRow" id="brushRow">
               <label class="penSize">붓 크기 <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b></label>
               <div class="grow"></div>
+              <label class="sw snapSw" title="칠하기 시작한 색 면 밖으로는 안 칠해져요. 대충 칠해도 테두리 선에서 멈춰요"><input type="checkbox" id="snapLine" checked><span></span>선 안에서만</label>
               <button class="btn ghost small" id="paintUndo" title="Ctrl+Z">↶ 되돌리기</button>
               <button class="btn ghost small" id="paintClear" title="지금 칠한 걸 버리고 자동 인식 결과로 다시 칠해요">자동으로 다시 칠하기</button>
             </div>
@@ -158,6 +164,25 @@ export const SETTINGS_HTML = `
       </div>
     </section>
 
+    <!-- 알림 -->
+    <section class="tab" id="tab-remind">
+      <header><h1>알림</h1><p>캐릭터가 폴짝 뛰면서 말풍선으로 알려줘요. 말풍선을 꺼 놨어도 알림은 보여요.</p></header>
+      <div class="card">
+        <label class="sw"><input type="checkbox" data-cfg="remind_water"><span></span>물 마시기 알림</label>
+        <label class="sw"><input type="checkbox" data-cfg="remind_stretch"><span></span>스트레칭 알림</label>
+      </div>
+      <div class="card form">
+        <label>물 마시기: 몇 분마다<input type="number" min="5" max="480" data-cfg="remind_water_min"></label>
+        <label>스트레칭: 몇 분마다<input type="number" min="5" max="480" data-cfg="remind_stretch_min"></label>
+      </div>
+      <div class="card">
+        <h3>정해둔 시각 알림 <small>한 줄에 하나씩, "시:분 내용" (매일)</small></h3>
+        <textarea id="remindCustom" class="remindBox" rows="6" placeholder="11:50 점심 메뉴 정하기&#10;14:00 주간 회의&#10;16:50 업무 보고 올리기"></textarea>
+        <p class="note" id="remindNote"></p>
+        <button class="btn ghost small" id="remindTest">🔔 알림 시험해 보기</button>
+      </div>
+    </section>
+
     <!-- 표시 -->
     <section class="tab" id="tab-display">
       <header><h1>표시</h1><p>캐릭터 크기, 움직임, 말풍선 같은 화면 설정이에요.</p></header>
@@ -168,7 +193,7 @@ export const SETTINGS_HTML = `
         <label>포즈 바뀌는 주기 (분)<input type="number" min="1" max="60" data-cfg="pose_interval_min"></label>
       </div>
       <div class="card">
-        <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>잔잔하게 움직이기 <small>숨쉬기·타자·커피 한 모금 같은 작은 동작</small></label>
+        <label class="sw"><input type="checkbox" data-cfg="motion"><span></span>애니메이션 실행 <small>숨쉬기·타자·커피 한 모금·눈 깜빡임 같은 움직임. 끄면 포즈만 바뀌고 가만히 있어요</small></label>
         <label class="sw"><input type="checkbox" data-cfg="show_tag"><span></span>퇴근 시간 표시 <small>캐릭터 아래 남은 시간 표시. 끄면 시간 조정(±10분·1시간)도 숨겨져요</small></label>
         <label class="sw"><input type="checkbox" data-cfg="touch"><span></span>만지면 반응하기 <small>볼·배 잡아당기기, 귀·꼬리·머리 톡 건드리기 (눈 깜빡임은 부위 인식 탭)</small></label>
         <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>

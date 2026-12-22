@@ -1,7 +1,7 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
-import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink } from "./store.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink, getBuddies, setBuddies, MAX_BUDDIES } from "./store.js";
 import { openMaskEditor } from "./maskeditor.js";
 import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 import { workStatus, todayEnd, fmtOffset, COMMENTS } from "./status.js";
@@ -106,6 +106,18 @@ function updateNow() {
 $("btnOffReset").onclick = () => channel.postMessage({ type: "offset-set", min: 0 });
 showLabels(); updateNow(); setInterval(updateNow, 10000);
 
+// 그림을 넣은 뒤: '부위 인식' 탭을 반짝이게 해서 다듬는 곳을 알려줌. 누르면 스르륵 사라짐
+function showRigHint() {
+  const nav = document.querySelector('.nav[data-tab="rig"]');
+  if (!nav || nav.classList.contains("hint")) return;
+  nav.classList.remove("hintOut"); nav.classList.add("hint");
+  const tip = Object.assign(document.createElement("span"), { className: "hintTip", textContent: "여기서 인식을 다듬어요" });
+  nav.appendChild(tip);
+  nav.addEventListener("click", () => {
+    nav.classList.add("hintOut"); nav.classList.remove("hint");
+    setTimeout(() => { tip.remove(); nav.classList.remove("hintOut"); }, 700);
+  }, { once: true });
+}
 // ── 캐릭터 가져오기 ──
 const busy = (on, text = "처리 중…") => { $("busy").classList.toggle("on", on); $("busyText").textContent = text; };
 const step = (name, st) => { const el = document.querySelector(`[data-step="${name}"]`); el.className = st || ""; };
@@ -134,14 +146,29 @@ async function analyzeCleaned(cleaned, show = true) {
   result.rig.blink = !!result.rig.face;
   // 눈을 찾았으면 그걸 기준으로 목·머리 위치를 바로잡음 (머리 큰 캐릭터)
   const regions = E.flatRegions(b);   // 색 면 분석은 한 번만
-  if (result.rig.face && E.refineByFace(b, result.rig, result.rig.face, regions)) result.rig.face = E.detectFace(b, E.segment(b, result.rig)) || result.rig.face;
+  // (머리 범위가 바뀌면 눈을 다시 찾고, 눈이 달라졌으면 한 번 더 맞춤)
+  for (let pass = 0; pass < 3 && result.rig.face; pass++) {
+    const before = result.rig.face;
+    if (!E.refineByFace(b, result.rig, before, regions)) break;
+    const again = E.detectFace(b, E.segment(b, result.rig)) || before;
+    result.rig.face = again;
+    if (Math.hypot(again.l[0] - before.l[0], again.l[1] - before.l[1]) + Math.hypot(again.r[0] - before.r[0], again.r[1] - before.r[1]) < 6) break;
+  }
   // 자동 인식이 '얼굴만'이라고 해도 몸의 흔적(높은 눈, 두 발)이 있으면 몸이 있는 캐릭터
   if (result.rig.head_only && E.hasBodySigns(b, result.rig.face)) { result.rig.head_only = false; }
   if (E.isHeadOnly(b, result.rig.face, regions)) {
     result.rig.head_only = true; result.rig.has_arms = false; result.rig.has_legs = false;
     if (!result.rig.face) { result.rig.face = E.detectFace(b, E.segment(b, result.rig)); result.rig.blink = !!result.rig.face; }
   }
-  else E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
+  else {
+    E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
+    // 팔을 못 찾았거나 아주 짧게 잡혔으면: 몸 안쪽 선으로 '몸에 붙은 팔' 찾기
+    if (!result.rig.paws && (result.rig.one_color || result.rig.has_arms === false || E.rigLevel(b, { ...result.rig, has_legs: false }) === "simple")) {
+      const ap = E.inferAttachedArms(b, result.rig, result.rig.face, null, regions);
+      if (ap) result.rig.paint = E.encodePaint(ap);
+    }
+  }
+  result.rig.side = E.looksSideways(b, result.rig.face, regions);
   return { base: b, rig: result.rig, used: result.used, cleaned };
 }
 
@@ -162,6 +189,7 @@ async function importImage(file) {
     await saveCanvas("editsrc", orig); await saveCanvas("cleaned", res.cleaned);
     step("fit", "ok");
     setCharacter(res.base, res.rig);
+    showRigHint();
     const parts = ["머리", "몸통", res.rig.has_arms && "팔", res.rig.has_legs && "다리"].filter(Boolean).join(" · ");
     $("charStatus").textContent = `인식 완료: ${parts}` + (res.used ? ` (로컬 AI가 관절 ${res.used}곳을 잡았어요)` : " (실루엣·색 분석으로 찾았어요)") + " — 어긋나면 '부위 인식'에서 고쳐주세요.";
   } catch (e) {
@@ -296,7 +324,11 @@ $("file").onchange = e => importImage(e.target.files[0]);
 const drop = $("drop");
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); importImage(e.dataTransfer.files[0]); });
+drop.addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("over");
+  const f = e.dataTransfer.files[0];
+  if (f && /\.coffeemate$/i.test(f.name)) importLibFile(f); else importImage(f);   // 캐릭터 파일도 끌어다 놓기
+});
 let clearArmed = 0;   // 실수 방지: 3초 안에 한 번 더 누르면 지움
 $("btnClear").onclick = async () => {
   if (Date.now() - clearArmed > 3000) {
@@ -317,7 +349,9 @@ async function renderLibrary() {
   if (!lib.length) { box.innerHTML = '<div class="libEmpty">아직 저장한 캐릭터가 없어요. 지금 캐릭터를 저장해 두면 언제든 다시 꺼내 쓸 수 있어요.</div>'; return; }
   for (const it of lib) {
     const el = document.createElement("div"); el.className = "libItem" + (it.id === libCurrent ? " on" : "");
-    el.innerHTML = `<img alt=""><div class="nm"></div><div class="acts"><button data-a="rename" title="이름 바꾸기">✏</button><button data-a="update" title="지금 캐릭터로 덮어쓰기">⟳</button><button data-a="export" title="파일로 내보내기">⬇</button><button data-a="del" class="warn" title="삭제 (두 번 누르기)">🗑</button></div>`;
+    el.innerHTML = `<img alt=""><div class="nm"></div><div class="acts"><button data-a="buddy" title="같이 띄우기 / 그만 띄우기">👯</button><button data-a="rename" title="이름 바꾸기">✏</button><button data-a="update" title="지금 캐릭터로 덮어쓰기">⟳</button><button data-a="export" title="파일로 내보내기">⬇</button><button data-a="del" class="warn" title="삭제 (두 번 누르기)">🗑</button></div>`;
+    if (it.auto) el.classList.add("auto");
+    el.querySelector('[data-a="buddy"]').classList.toggle("onb", getBuddies().includes(it.id));
     el.querySelector("img").src = it.thumb; el.querySelector(".nm").textContent = it.name;
     el.title = `${it.name} · ${new Date(it.saved).toLocaleString("ko-KR")}`;
     el.onclick = async e => {
@@ -328,6 +362,11 @@ async function renderLibrary() {
           const kept = await loadFromLibrary(it.id); libCurrent = it.id;
           const ch = await loadCharacter(); if (ch) setCharacter(ch.base, ch.rig);
           $("libNote").textContent = `'${it.name}'(으)로 바꿨어요.` + (kept ? ` 쓰던 캐릭터는 '${kept.name}'(으)로 저장해 뒀어요.` : "");
+        } else if (a === "buddy") {
+          const cur = getBuddies();
+          if (cur.includes(it.id)) { setBuddies(cur.filter(x => x !== it.id)); $("libNote").textContent = `'${it.name}'을(를) 그만 띄워요.`; }
+          else if (cur.length >= MAX_BUDDIES) $("libNote").textContent = `친구는 ${MAX_BUDDIES}마리까지 같이 띄울 수 있어요.`;
+          else { setBuddies([...cur, it.id]); $("libNote").textContent = `'${it.name}'을(를) 같이 띄웠어요. 그 캐릭터를 오른쪽 클릭하면 그만 띄울 수 있어요.` + (tauri ? "" : " (exe에서만 실제로 떠요)"); }
         } else if (a === "rename") {
           const nm = el.querySelector(".nm"); nm.contentEditable = "true"; nm.focus();
           document.getSelection().selectAllChildren(nm);
@@ -363,8 +402,8 @@ $("libSave").onclick = async () => {
     $("libNote").textContent = `'${it.name}'(으)로 저장했어요.`; renderLibrary();
   } catch (e) { $("libNote").textContent = e.message; }
 };
-$("libImport").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+$("libImport").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importLibFile(f); };
+async function importLibFile(f) {
   busy(true, "캐릭터 파일 불러오는 중…");
   try {
     const it = await importCharacterFile(f); libCurrent = it.id;
@@ -372,7 +411,7 @@ $("libImport").onchange = async e => {
     $("libNote").textContent = `'${it.name}'을(를) 불러왔어요.`; renderLibrary();
   } catch (err) { $("libNote").textContent = "불러오기 실패: " + err.message; }
   finally { busy(false); }
-};
+}
 renderLibrary();
 
 // ── 캐릭터 표시 (원본·갤러리·편집기) ──
@@ -383,15 +422,23 @@ function setCharacter(b, r) {
     rig.face = E.detectFace(base, E.segment(base, rig)); rig.blink = !!rig.face; saveRig(rig);
   }
   if (base && rig && !rig.paint_full) { ensureFullPaint(); saveRig(rig); }
-  const sc = $("srcCv").getContext("2d");
-  sc.clearRect(0, 0, 320, 320);
-  $("srcEmpty").style.display = base ? "none" : "";
-  if (base) sc.drawImage(base, 0, 0, 320, 320);
+  regs = null;
   rebuildPuppets();
+  drawSrc();
   buildEyeLayer();
   drawEditor();
   showAssess();
   syncEyeUI();
+}
+/** 캐릭터 탭의 그림: 인식한 부위를 색으로 겹쳐 보여줌 (넣자마자 어떻게 인식했는지 보이게) */
+function drawSrc() {
+  const sc = $("srcCv").getContext("2d");
+  sc.clearRect(0, 0, 320, 320);
+  $("srcEmpty").style.display = base ? "none" : "";
+  $("recogRow").hidden = !base;
+  if (!base) return;
+  sc.drawImage(base, 0, 0, 320, 320);
+  if ($("showRecog").checked && overlay) { sc.globalAlpha = 0.5; sc.drawImage(overlay, 0, 0, 320, 320); sc.globalAlpha = 1; }
 }
 function rebuildPuppets() {
   for (const { p } of galleryPups) p.dispose(false);
@@ -455,7 +502,8 @@ function zoomAt(f, sx = ES / 2, sy = ES / 2) {   // sx, sy: 화면(편집기) �
   view.z *= f; clampView();
   view.ox = wx - sx / view.z; view.oy = wy - sy / view.z; clampView(); drawEditor();
 }
-let basePix = null;   // 클릭 지정용 픽셀 캐시
+let basePix = null;
+let regs = null, strokeRegion = -1;   // 색 면 지도(선 안에서만 칠하기), 이번 붓질이 시작한 면
 
 /** 편집 가능한 점: 관절 + (눈을 찾았으면) 두 눈 */
 function points() {
@@ -541,7 +589,7 @@ function stamp(bx, by) {
   pg.fillStyle = `rgb(${col})`; pg.beginPath(); pg.arc(bx, by, r, 0, Math.PI * 2); pg.fill();
   for (let y = Math.max(0, Math.floor(by - r)); y <= Math.min(W - 1, Math.ceil(by + r)); y++)
     for (let x = Math.max(0, Math.floor(bx - r)); x <= Math.min(W - 1, Math.ceil(bx + r)); x++)
-      if ((x - bx) ** 2 + (y - by) ** 2 <= r * r) paintArr[y * W + x] = code;
+      if ((x - bx) ** 2 + (y - by) ** 2 <= r * r && (strokeRegion < 0 || regs.own[y * W + x] === strokeRegion)) paintArr[y * W + x] = code;
 }
 function commitPaint() {
   rig.paint = E.encodePaint(paintArr);
@@ -567,6 +615,13 @@ ed.addEventListener("pointerdown", e => {
   const p = evPos(e);
   pushUndo();
   stroking = true; lastPt = [p[0] / K, p[1] / K];
+  // 선 안에서만: 붓을 댄 곳의 색 면 밖으로는 안 칠함 (눈 붓·지우개는 자유롭게, 빈 곳에서 시작해도 자유롭게)
+  strokeRegion = -1;
+  if ($("snapLine").checked && curBrush !== "eye") {
+    if (!regs) regs = E.flatRegions(base);
+    const xi = Math.round(lastPt[0]), yi = Math.round(lastPt[1]);
+    if (xi >= 0 && yi >= 0 && xi < E.CANVAS && yi < E.CANVAS) strokeRegion = regs.own[yi * E.CANVAS + xi];
+  }
   paintLayer.getContext("2d").clearRect(0, 0, E.CANVAS, E.CANVAS);
   stamp(...lastPt); ed.setPointerCapture(e.pointerId); drawEditor();
 });
@@ -586,6 +641,8 @@ ed.addEventListener("pointermove", e => {
   }
 });
 ed.addEventListener("contextmenu", e => e.preventDefault());
+ed.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });   // 휠 버튼 자동 스크롤 막기 (이동이 끊기던 원인)
+ed.addEventListener("auxclick", e => e.preventDefault());
 ed.addEventListener("wheel", e => { if (!rig) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, ...scrPos(e)); }, { passive: false });
 $("zoomIn").onclick = () => zoomAt(1.4);
 $("zoomOut").onclick = () => zoomAt(1 / 1.4);
@@ -650,7 +707,9 @@ function buildEyeLayer() {
   for (let i = 0; i < W * W; i++) if (pa[i] === E.BRUSH_CODE.eye) { id.data[i * 4] = col[0]; id.data[i * 4 + 1] = col[1]; id.data[i * 4 + 2] = col[2]; id.data[i * 4 + 3] = 255; }
   g.putImageData(id, 0, 0);
 }
-function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); buildEyeLayer(); drawEditor(); showAssess(); syncEyeUI(); }
+function applyRig() { saveRig(rig); flashSaved(); rebuildPuppets(); drawSrc(); buildEyeLayer(); drawEditor(); showAssess(); syncEyeUI(); }
+$("showRecog").onchange = drawSrc;
+$("goRig").onclick = () => document.querySelector('[data-tab="rig"]').click();
 
 $("showParts").onchange = drawEditor;
 $("stretchOn").onchange = e => { if (rig) { rig.stretch = e.target.checked; applyRig(); } };
@@ -705,6 +764,7 @@ $("pvReplay").onclick = replayPreview;
 channel.onmessage = ev => {
   if (ev.data?.type === "config") { cfg = loadConfig(); showLabels(); updateNow(); syncInputs(); }
   if (ev.data?.type === "offset") { sessionOffset = ev.data.min || 0; updateNow(); }
+  if (ev.data?.type === "buddies") renderLibrary();
   // 캐릭터 창 메뉴에서 캐릭터를 바꿨으면 여기도 같은 캐릭터로 (예전 캐릭터를 고치다 덮어쓰지 않게)
   if (ev.data?.type === "character" && !stroking) loadCharacter().then(ch => { libCurrent = currentLibraryId(); setCharacter(ch?.base || null, ch?.rig || null); renderLibrary(); });
 };
@@ -719,3 +779,19 @@ document.title = "CoffeeMate 설정";
 // 근무 시간 기능 끄기: 아래 설정들을 흐리게
 document.querySelector('[data-cfg="work_enabled"]')?.addEventListener("change", e => document.querySelector(".workOnly")?.classList.toggle("off", !e.target.checked));
 document.querySelector(".workOnly")?.classList.toggle("off", cfg.work_enabled === false);
+
+// ── 알림 탭 ──
+{
+  const ta = $("remindCustom"); ta.value = cfg.remind_custom || "";
+  const check = () => {
+    const lines = ta.value.split("\n").map(l => l.trim()).filter(Boolean);
+    const bad = lines.filter(l => !/^(\d{1,2})[:시]\s*(\d{2})?분?\s+(.+)$/.test(l));
+    $("remindNote").textContent = bad.length ? `알아볼 수 없는 줄: "${bad[0]}" — "14:00 회의"처럼 써 주세요` : lines.length ? `${lines.length}개 알림이 매일 울려요.` : "";
+  };
+  let tmr = null;
+  const save = () => { clearTimeout(tmr); cfg = updateConfig(c => { c.remind_custom = ta.value.slice(0, 2000); }); flashSaved(); check(); };
+  ta.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(save, 500); });
+  ta.addEventListener("change", save);
+  check();
+  $("remindTest").onclick = () => channel.postMessage({ type: "remind-test" });
+}

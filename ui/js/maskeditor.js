@@ -89,14 +89,28 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     $("maskZoomFit").onclick = () => { view.z = 1; view.tx = view.ty = 0; applyView(); };
     view.z = 1; view.tx = view.ty = 0;
 
+    // 이동은 그림 바깥(빈 곳)에서 시작해도 되게 바깥 틀에서 받음.
+    // 휠 버튼은 브라우저의 '자동 스크롤'이 가로채므로 mousedown에서 막아야 함
+    const onPanDown = e => {
+      if (!(e.button === 1 || e.button === 2 || (space && e.button === 0))) return;
+      e.preventDefault(); e.stopPropagation();
+      pan = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, id: e.pointerId };
+      try { wrap.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
+      cursor.style.display = "none"; cv.style.cursor = wrap.style.cursor = "grabbing";
+    };
+    const onPanMove = e => { if (!pan) return; view.tx = pan.tx + e.clientX - pan.x; view.ty = pan.ty + e.clientY - pan.y; applyView(); };
+    const onPanUp = e => { if (!pan) return; try { wrap.releasePointerCapture(pan.id); } catch { /* 무시 */ } pan = null; wrap.style.cursor = ""; cv.style.cursor = space ? "grab" : "none"; if (e) e.preventDefault(); };
+    const noAuto = e => { if (e.button === 1) e.preventDefault(); };
+    wrap.addEventListener("pointerdown", onPanDown, true); wrap.addEventListener("pointermove", onPanMove);
+    wrap.addEventListener("pointerup", onPanUp); wrap.addEventListener("pointercancel", onPanUp); wrap.addEventListener("lostpointercapture", onPanUp);
+    wrap.addEventListener("mousedown", noAuto); wrap.addEventListener("auxclick", noAuto);
     const onDown = e => {
-      if (e.button === 1 || e.button === 2 || space) { e.preventDefault(); pan = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty }; cv.setPointerCapture(e.pointerId); cursor.style.display = "none"; cv.style.cursor = "grabbing"; return; }
-      if (e.button !== 0) return;
+      if (pan || e.button !== 0 || space) return;
       undo.push(alpha.slice()); if (undo.length > 25) undo.shift(); drawing = true; last = toImg(e); stamp(...last); cv.setPointerCapture(e.pointerId); };
     const onMove = e => {
-      if (pan) { view.tx = pan.tx + e.clientX - pan.x; view.ty = pan.ty + e.clientY - pan.y; applyView(); return; }
+      if (pan) return;
       moveCursor(e); if (!drawing) return; const p = toImg(e); line(last, p); last = p; };
-    const onUp = () => { drawing = false; if (pan) { pan = null; cv.style.cursor = space ? "grab" : "none"; } };
+    const onUp = () => { drawing = false; };
     cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove);
     cv.addEventListener("pointerup", onUp); cv.addEventListener("pointerleave", onLeave);
 
@@ -121,6 +135,9 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
       $("maskModal").hidden = true;
       cv.removeEventListener("pointerdown", onDown); cv.removeEventListener("pointermove", onMove); cv.removeEventListener("pointerup", onUp);
       cv.removeEventListener("pointerleave", onLeave);
+      wrap.removeEventListener("pointerdown", onPanDown, true); wrap.removeEventListener("pointermove", onPanMove);
+      wrap.removeEventListener("pointerup", onPanUp); wrap.removeEventListener("pointercancel", onPanUp); wrap.removeEventListener("lostpointercapture", onPanUp);
+      wrap.removeEventListener("mousedown", noAuto); wrap.removeEventListener("auxclick", noAuto); wrap.style.cursor = "";
       wrap.removeEventListener("wheel", onWheel); wrap.removeEventListener("contextmenu", onCtx);
       removeEventListener("keydown", keyHandler); removeEventListener("keyup", onKeyUp);
       cv.style.transform = ""; cv.style.cursor = ""; cv.style.imageRendering = "";

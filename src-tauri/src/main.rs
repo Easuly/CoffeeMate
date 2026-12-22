@@ -11,6 +11,7 @@ use tauri_plugin_window_state::StateFlags;
 
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
+
 /// 업데이트 중 표시: busy=true면 말풍선이 계속 떠 있음, pct는 진행률
 fn notify_busy(app: &AppHandle, busy: bool, text: &str) {
     let _ = app.emit("update-busy", serde_json::json!({ "busy": busy, "text": text }));
@@ -99,6 +100,42 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
     show_settings(&app)
 }
 
+/// 친구(보관함 캐릭터) 창 하나 더 띄우기. 창 이름이 buddy-<id>라서 화면 쪽에서 어떤 캐릭터인지 앎
+#[tauri::command]
+async fn open_buddy(app: AppHandle, id: String) -> Result<(), String> {
+    if id.is_empty() || id.len() > 24 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("잘못된 캐릭터 id".into());
+    }
+    let label = format!("buddy-{id}");
+    if app.get_webview_window(&label).is_some() {
+        return Ok(());
+    }
+    if app.webview_windows().keys().filter(|k| k.starts_with("buddy-")).count() >= 4 {
+        return Err("친구는 4마리까지 띄울 수 있어요".into());
+    }
+    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("mate.html".into()))
+        .title("CoffeeMate")
+        .inner_size(250.0, 300.0)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .shadow(false)
+        .focused(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_buddy(app: AppHandle, id: String) {
+    if let Some(w) = app.get_webview_window(&format!("buddy-{id}")) {
+        let _ = w.close();
+    }
+}
+
 /// Windows 시작 시 자동 실행 여부
 #[tauri::command]
 fn autostart_get(app: AppHandle) -> bool {
@@ -143,24 +180,34 @@ fn main() {
         )
         .setup(|app| {
             updater::cleanup();
-            // 켜고 10초 뒤, 그 뒤로 3시간마다 새 버전 확인 (디버그 빌드에서는 안 함)
+            // 새 버전 확인 (디버그 빌드에서는 안 함):
+            // 켜고 1분 뒤 → 없으면 10분 뒤 → 30분 뒤 → 1시간 뒤 → 그래도 없으면 그날은 끝, 날이 바뀌면 다시.
+            // (새 버전이 있으면 그 자리에서 교체하고 다시 켜지므로 처음부터 다시 시작됨. 수동 확인은 언제나 가능)
             if !cfg!(debug_assertions) {
                 let handle = app.handle().clone();
-                let just_updated = std::env::args().any(|a| a == "--updated");
                 std::thread::spawn(move || {
-                    if just_updated {
-                        std::thread::sleep(Duration::from_secs(3 * 60 * 60));
-                    }
-                    std::thread::sleep(Duration::from_secs(10));
+                    // 한국 시간 기준 날짜 번호
+                    let today = || {
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| (d.as_secs() + 9 * 3600) / 86400)
+                            .unwrap_or(0)
+                    };
                     loop {
-                        let _ = run_update(&handle);
-                        std::thread::sleep(Duration::from_secs(3 * 60 * 60));
+                        let day = today();
+                        for wait in [60u64, 600, 1800, 3600] {
+                            std::thread::sleep(Duration::from_secs(wait));
+                            let _ = run_update(&handle);
+                        }
+                        while today() == day {
+                            std::thread::sleep(Duration::from_secs(300));
+                        }
                     }
                 });
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_settings, quit_app, autostart_get, autostart_set, app_info, check_update])
+        .invoke_handler(tauri::generate_handler![open_settings, open_buddy, close_buddy, quit_app, autostart_get, autostart_set, app_info, check_update])
         .run(tauri::generate_context!())
         .expect("CoffeeMate 실행 오류");
 }

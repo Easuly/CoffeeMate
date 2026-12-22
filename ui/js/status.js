@@ -42,15 +42,17 @@ export const COMMENTS = {
   stretch: ["으아~ 기지개!", "잠깐 스트레칭"], sleepy: ["졸려…", "눈꺼풀이 무거워"],
   lying: ["5분만 누울게…", "체력 충전 중"], idle: ["오늘도 화이팅", "물은 마셨어요?"],
   celebrate: ["퇴근이다!", "오늘도 수고했어요!"],
+  wave: ["안녕하세요!", "여기예요~"], think: ["음… 생각 중", "좋은 생각이 날 듯 말 듯"],
+  dance: ["룰루랄라~", "기분 좋은 날!"], bow: ["잘 부탁드려요", "감사합니다!"],
 };
 export const POSE_WEIGHTS = {
-  before: { coffee: 60, idle: 40 },
-  work: { computer: 50, coffee: 14, idle: 12, stretch: 10, sleepy: 8, lying: 3 },
-  slump: { computer: 35, sleepy: 25, coffee: 20, stretch: 12, lying: 5 },
-  almost: { computer: 35, idle: 30, stretch: 35 },
-  lunch: { lying: 40, coffee: 35, idle: 25 },
-  done: { celebrate: 75, lying: 25 },
-  free: { computer: 25, coffee: 20, idle: 22, stretch: 13, sleepy: 10, lying: 10 },   // 근무 기능 꺼짐
+  before: { coffee: 50, idle: 30, wave: 12, bow: 8 },
+  work: { computer: 44, coffee: 13, idle: 10, stretch: 9, think: 10, sleepy: 7, wave: 2, dance: 2, lying: 3 },
+  slump: { computer: 30, sleepy: 24, coffee: 20, stretch: 12, think: 9, lying: 5 },
+  almost: { computer: 28, idle: 22, stretch: 30, dance: 20 },
+  lunch: { lying: 35, coffee: 30, idle: 20, dance: 15 },
+  done: { celebrate: 60, dance: 15, bow: 5, lying: 20 },
+  free: { computer: 18, coffee: 16, idle: 16, stretch: 10, think: 10, wave: 8, dance: 8, bow: 4, sleepy: 5, lying: 5 },   // 근무 기능 꺼짐
   off: { lying: 60, idle: 25, coffee: 15 },
 };
 export function pickPose(state, current) {

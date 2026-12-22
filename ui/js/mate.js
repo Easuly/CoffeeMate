@@ -1,6 +1,6 @@
 // 화면에 떠 있는 캐릭터 창
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
-import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke, listLibrary, loadFromLibrary } from "./store.js";
+import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke, listLibrary, loadFromLibrary, loadLibraryCharacter, getBuddies, setBuddies } from "./store.js";
 import { workStatus as baseStatus, COMMENTS, pickPose, pick, todayEnd, fmtOffset } from "./status.js";
 import { applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 document.head.appendChild(Object.assign(document.createElement("style"), { textContent: BUBBLE_ANIM_CSS }));
@@ -10,6 +10,9 @@ const BUBBLE_ROOM = 92, TAG_ROOM = 40;
 const $ = id => document.getElementById(id);
 const root = $("root"), cv = $("cv"), bubble = $("bubble"), tagText = $("tagText"), tag = $("tag"), barFill = document.querySelector("#bar i");
 
+// 친구 창이면 보관함의 어느 캐릭터인지 (창 이름 buddy-<id>, 브라우저 미리보기는 ?buddy=<id>)
+const winLabel = (() => { try { return currentWindow()?.label || ""; } catch { return ""; } })();
+const buddyId = winLabel.startsWith("buddy-") ? winLabel.slice(6) : new URLSearchParams(location.search).get("buddy");
 let cfg = loadConfig();
 let puppet = null, ctx = cv.getContext("2d");
 let state = null, bubbleUntil = 0, comment = "", hover = false;
@@ -19,7 +22,7 @@ let updatingText = "";   // 업데이트 중이면 말풍선을 이 문구로 �
 let sessionOffset = 0;
 const withOffset = () => ({ ...cfg, _offset: sessionOffset });
 // 근무 기능을 끄면 시간·퇴근 관련은 전부 없음 (그냥 데스크 친구)
-const workStatus = c => c.work_enabled === false ? { state: "free", tag: "", bubble: "", progress: null } : baseStatus({ ...c, _offset: sessionOffset });
+const workStatus = c => buddyId || c.work_enabled === false ? { state: "free", tag: "", bubble: "", progress: null } : baseStatus({ ...c, _offset: sessionOffset });
 let poseLine = "";   // 지금 포즈의 한마디 (포즈 바뀔 때 한 번 고름 → 호버할 때마다 바뀌지 않게)
 
 // ── 창 크기/배치 ──
@@ -43,7 +46,8 @@ async function placeFirstTime() {
   const w = currentWindow();
   if (!w) return;
   // 저장된 위치가 화면 밖(모니터 분리 등)이면 다시 오른쪽 아래로
-  if (localStorage.getItem("deskmate.placed")) {
+  const placedKey = buddyId ? "deskmate.placed." + buddyId : "deskmate.placed";
+  if (localStorage.getItem(placedKey)) {
     try {
       const [pos, mons] = await Promise.all([w.outerPosition(), tauri.window.availableMonitors()]);
       const inside = mons.some(m => pos.x >= m.position.x - 50 && pos.y >= m.position.y - 50 &&
@@ -56,16 +60,18 @@ async function placeFirstTime() {
     if (mon) {
       const sf = mon.scaleFactor, S = cfg.size;
       const W = Math.max(S + 40, 240) * sf, H = (BUBBLE_ROOM + S + TAG_ROOM) * sf;
-      const x = mon.position.x + mon.size.width - W - 24 * sf, y = mon.position.y + mon.size.height - H - 56 * sf;
+      const nth = buddyId ? Math.max(0, getBuddies().indexOf(buddyId)) + 1 : 0;   // 친구는 왼쪽으로 한 칸씩
+      const x = Math.max(mon.position.x, mon.position.x + mon.size.width - W - 24 * sf - nth * (W * 0.8)), y = mon.position.y + mon.size.height - H - 56 * sf;
       await w.setPosition(new tauri.dpi.PhysicalPosition(Math.round(x), Math.round(y)));
     }
   } catch { /* 기본 위치 유지 */ }
-  localStorage.setItem("deskmate.placed", "1");
+  localStorage.setItem(placedKey, "1");
 }
 
 // ── 캐릭터 ──
 async function loadPuppet() {
-  const ch = await loadCharacter();
+  const ch = buddyId ? await loadLibraryCharacter(buddyId) : await loadCharacter();
+  if (buddyId && !ch) { closeSelf(); return; }   // 보관함에서 지워진 친구
   puppet?.dispose();   // 예전 캐릭터의 그래픽 메모리 반납
   puppet = ch ? new Puppet(ch.base, ch.rig) : null;
   poseLine = "";
@@ -97,15 +103,18 @@ function restartPoseTimer() {
 }
 
 // ── 말풍선 / 태그 ──
-function showBubble(text = "", seconds = 5) {
+let forceUntil = 0;   // 알림은 말풍선을 꺼 놨어도 보임
+function showBubble(text = "", seconds = 5, force = false) {
   comment = text;
   bubbleUntil = Date.now() + seconds * 1000;
+  if (force) forceUntil = bubbleUntil;
+  if (text && cfg.motion) puppet?.talk(Math.min(seconds, 2.2) * 1000);   // 말할 때 입 오물오물
   refreshText();
   setTimeout(refreshText, seconds * 1000 + 60);
 }
 function refreshText(force = false) {
   // 퇴근 시간 표시 끄기 / 근무 기능 꺼짐 (캐릭터가 아직 없을 때도 적용)
-  tag.style.display = cfg.show_tag === false || cfg.work_enabled === false ? "none" : "";
+  tag.style.display = buddyId || cfg.show_tag === false || cfg.work_enabled === false ? "none" : "";
   if (updatingText) { bubble.textContent = updatingText; bubble.classList.add("show"); return; }
   if (!puppet) { bubble.textContent = ONBOARD; bubble.classList.add("show"); return; }
   const st = workStatus(cfg);
@@ -123,8 +132,8 @@ function refreshText(force = false) {
   tag.classList.toggle("hot", st.state === "done" || st.state === "almost");
   barFill.parentElement.style.display = st.progress === null || ["done", "off", "before"].includes(st.state) ? "none" : "";
   barFill.style.width = `${Math.round((st.progress || 0) * 100)}%`;
-  const showing = cfg.bubble_enabled !== false &&
-    (cfg.bubble_always || (hover && cfg.bubble_on_hover !== false) || Date.now() < bubbleUntil);
+  const showing = Date.now() < forceUntil || (cfg.bubble_enabled !== false &&
+    (cfg.bubble_always || (hover && cfg.bubble_on_hover !== false) || Date.now() < bubbleUntil));
   const showTime = cfg.bubble_show_time !== false;
   // 시간 끄기: 상태 문구에서 '…까지 …' 줄을 빼고, 남는 게 없으면 지금 포즈 한마디
   // 평소엔 '내 한마디(사용자 문구) + 남은 시간 한 줄', 퇴근·쉬는 날 같은 특별한 때는 그 안내를 같이
@@ -159,8 +168,11 @@ for (const b of document.querySelectorAll("#adj button")) {
 }
 
 // ── 그리기 루프 (30fps, 움직임 끄면 변화 있을 때만) ──
+// 화면 갱신 신호(rAF)가 멈춰도(창이 가려졌다고 브라우저가 쉬게 할 때) 타이머로 계속 그림
+let lastRaf = 0;
+function rafLoop(now) { lastRaf = performance.now(); requestAnimationFrame(rafLoop); frame(now); }
+setInterval(() => { if (performance.now() - lastRaf > 180) { try { frame(performance.now()); } catch (e) { console.warn(e); } } }, 50);
 function frame(now) {
-  requestAnimationFrame(frame);
   if (!puppet) return;
   const moving = cfg.motion || puppet.transitioning(now) || puppet.busy();
   const dpr = window.devicePixelRatio || 1;
@@ -289,16 +301,26 @@ window.addEventListener("wheel", e => {
 }, { passive: false });
 function toggle(key) { cfg = updateConfig(c => { c[key] = !c[key]; }); applyConfig(); }
 
+function closeSelf() {   // 친구 창 닫기 + 목록에서 빼기
+  if (!buddyId) return;
+  if (getBuddies().includes(buddyId)) setBuddies(getBuddies().filter(x => x !== buddyId));
+  if (tauri) invoke("close_buddy", { id: buddyId }); else window.close();
+}
 async function showMenu(e) {
   const lib = await listLibrary().catch(() => []);
-  const entries = [
+  const entries = buddyId ? [
+    ...(puppet ? [{ sub: "포즈 바꾸기", items: POSE_KEYS.map(k => ({ text: POSE_LABEL[k], checked: puppet.pose === k, action: () => setPose(k) })) }] : []),
+    { text: "설정…", action: openSettings },
+    { sep: true },
+    { text: "이 친구 그만 띄우기", action: closeSelf },
+  ] : [
     { text: "설정…", action: openSettings },
     ...(lib.length > 1 ? [{ sub: "캐릭터 바꾸기", items: lib.map(it => ({ text: it.name, action: async () => { try { await loadFromLibrary(it.id); await loadPuppet(); showBubble(`${it.name}(으)로 바꿨어요!`, 4); } catch {} } })) }] : []),
     ...(puppet ? [{ sub: "포즈 바꾸기", items: POSE_KEYS.map(k => ({ text: POSE_LABEL[k], checked: puppet.pose === k, action: () => setPose(k) })) }] : []),
     { sep: true },
     { text: "퇴근 시간 표시", checked: cfg.show_tag !== false, action: () => { cfg = updateConfig(c => { c.show_tag = c.show_tag === false; }); applyConfig(); } },
     { sub: "캐릭터 크기", items: [["작게", 110], ["보통", 150], ["크게", 200], ["아주 크게", 260], ["최대", 360]].map(([t, v]) => ({ text: `${t} (${v})`, checked: cfg.size === v, action: () => setSize(v) })) },
-    { text: "움직임", checked: cfg.motion, action: () => toggle("motion") },
+    { text: "애니메이션 실행", checked: cfg.motion, action: () => toggle("motion") },
     { text: "말풍선 항상 표시", checked: cfg.bubble_always, action: () => toggle("bubble_always") },
     { text: "위치 잠금", checked: cfg.locked, action: () => toggle("locked") },
     { text: "항상 위에 표시", checked: cfg.always_on_top, action: () => toggle("always_on_top") },
@@ -338,17 +360,24 @@ function applyConfig() {
   if (puppet) poseLine = commentFor(puppet.pose);   // 문구를 바꿨으면 바로 반영
   layout(); restartPoseTimer(); refreshText();
 }
+function syncBuddies() {   // 메인 창: 목록에 있는 친구 창을 띄움
+  if (buddyId || !tauri) return;
+  for (const id of getBuddies()) invoke("open_buddy", { id }).catch(() => {});
+}
 channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();
+  if (ev.data?.type === "buddies") { if (buddyId) { if (!ev.data.list?.includes(buddyId)) closeSelf(); } else syncBuddies(); }
+  if (buddyId) return;   // 아래는 메인 캐릭터만
   if (ev.data?.type === "character") loadPuppet().then(() => showBubble("새 캐릭터 준비 완료!", 6));
   if (ev.data?.type === "pose" && puppet) setPose(ev.data.pose);
+  if (ev.data?.type === "remind-test") fireReminder("알림은 이렇게 보여요!", "stretch");
   if (ev.data?.type === "offset?") channel.postMessage({ type: "offset", min: sessionOffset });
   if (ev.data?.type === "offset-set") setOffset(ev.data.min || 0);
 };
 
 // ── 자동 업데이트 알림 (Rust → 말풍선) ──
 let appVersion = "";
-if (tauri) {
+if (tauri && !buddyId) {
   tauri.event?.listen("update-status", ev => showBubble(String(ev.payload), 15)).catch(() => {});
   tauri.event?.listen("update-busy", ev => {
     updatingText = ev.payload?.busy ? String(ev.payload.text || "업데이트 중이에요…") : "";
@@ -364,6 +393,32 @@ layout();
 await placeFirstTime();
 await loadPuppet();
 restartPoseTimer();
+syncBuddies();
+if (buddyId) setTimeout(() => nextPose(false), 1500 + Math.random() * 4000);   // 친구들끼리 포즈가 겹치지 않게
 setInterval(refreshText, 15000);
-requestAnimationFrame(frame);
+
+// ── 알림: 물 마시기 · 스트레칭 · 정해둔 시각 (메인 캐릭터만) ──
+const remind = { water: Date.now(), stretch: Date.now(), fired: new Set() };
+function fireReminder(text, pose) {
+  if (!puppet) return;
+  if (pose) setPose(pose, false);
+  puppet.react.squash.v += 2.2;   // 폴짝
+  showBubble("🔔 " + text, 25, true);
+}
+function checkReminders() {
+  if (buddyId || updatingText) return;
+  const now = Date.now(), d = new Date();
+  if (cfg.remind_water && now - remind.water >= Math.max(5, Number(cfg.remind_water_min) || 60) * 60000) { remind.water = now; fireReminder("물 한 잔 마실 시간이에요!", "coffee"); }
+  if (cfg.remind_stretch && now - remind.stretch >= Math.max(5, Number(cfg.remind_stretch_min) || 50) * 60000) { remind.stretch = now; fireReminder("잠깐 일어나서 스트레칭해요!", "stretch"); }
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, day = d.toDateString();
+  for (const line of String(cfg.remind_custom || "").split("\n")) {
+    const m = line.trim().match(/^(\d{1,2})[:시]\s*(\d{2})?분?\s+(.+)$/);
+    if (!m) continue;
+    const t = `${m[1].padStart(2, "0")}:${m[2] || "00"}`, key = day + "|" + line.trim();
+    if (t === hm && !remind.fired.has(key)) { remind.fired.add(key); fireReminder(m[3].slice(0, 60)); }
+  }
+}
+setInterval(checkReminders, 15000);
+globalThis.__cmRemind = { remind, checkReminders };   // 진단용
+requestAnimationFrame(rafLoop);
 

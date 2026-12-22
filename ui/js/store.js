@@ -4,6 +4,7 @@ import { loadImage, makeCanvas, CANVAS } from "./engine.js";
 export const DEFAULTS = {
   work_start: "09:00", work_end: "18:00", lunch_start: "12:00", lunch_end: "13:00",
   work_days: [1, 2, 3, 4, 5],          // JS 요일: 0=일 … 6=토
+  remind_water: false, remind_water_min: 60, remind_stretch: false, remind_stretch_min: 50, remind_custom: "",
   size: 150, opacity: 1, motion: true, touch: true, show_tag: true, work_enabled: true, pose_interval_min: 4,
   bubble_always: false, bubble_on_hover: true, bubble_on_pose: true, bubble_seconds: 6,
   bubble_font: 13, bubble_show_time: true, comments: {},
@@ -109,7 +110,7 @@ async function preserveCurrent() {
     const s = await idbGet("lib:" + id).catch(() => null);
     if (s && s.base === cur.base && JSON.stringify(s.rig) === JSON.stringify(cur.rig)) return null;
   }
-  return saveToLibrary(from ? `${from.name} (수정본)`.slice(0, 30) : "자동 저장");
+  return saveToLibrary(from ? `${from.name.replace(/ \(수정본\)$/, "")} (수정본)`.slice(0, 30) : "자동 저장", null, true);
 }
 const isPng = v => typeof v === "string" && v.startsWith("data:image/png;base64,") && v.length < 40e6;
 const JOINT_NAMES = ["head", "neck", "pelvis", "l_shoulder", "l_elbow", "l_hand", "r_shoulder", "r_elbow", "r_hand", "l_hip", "l_knee", "l_foot", "r_hip", "r_knee", "r_foot"];
@@ -126,15 +127,18 @@ async function thumbOf(url) {
   return c.toDataURL("image/png");
 }
 /** 지금 캐릭터를 보관함에 저장 (id를 주면 그 칸을 덮어씀) */
-export async function saveToLibrary(name, id = null) {
+export async function saveToLibrary(name, id = null, auto = false) {
   const snap = await snapshotCurrent();
   if (!snap.base || !snap.rig) throw new Error("저장할 캐릭터가 없어요");
   const lib = await listLibrary();
   id = id || "c" + Date.now().toString(36);
   await idbSet("lib:" + id, snap);
-  const item = { id, name: name || `캐릭터 ${lib.length + 1}`, thumb: await thumbOf(snap.base), saved: Date.now() };
+  const item = { id, name: name || `캐릭터 ${lib.length + 1}`, thumb: await thumbOf(snap.base), saved: Date.now(), ...(auto ? { auto: true } : {}) };
   const i = lib.findIndex(x => x.id === id);
   if (i >= 0) lib[i] = item; else lib.push(item);
+  // 보관함 정리: 자동으로 저장된 것은 최근 5개만 (같이 띄운 친구는 남김)
+  const autos = lib.filter(x => x.auto && !getBuddies().includes(x.id)).sort((a, b) => b.saved - a.saved).slice(5);
+  for (const old of autos) { lib.splice(lib.indexOf(old), 1); await idbDel("lib:" + old.id); }
   await idbSet("library", lib);
   localStorage.setItem(CUR_KEY, id);
   return item;
@@ -155,11 +159,32 @@ export async function loadFromLibrary(id) {
 export async function deleteFromLibrary(id) {
   await idbDel("lib:" + id);
   if (currentLibraryId() === id) localStorage.removeItem(CUR_KEY);
+  if (getBuddies().includes(id)) setBuddies(getBuddies().filter(x => x !== id));
   await idbSet("library", (await listLibrary()).filter(x => x.id !== id));
 }
 export async function renameInLibrary(id, name) {
   const lib = await listLibrary(), it = lib.find(x => x.id === id);
-  if (it) { it.name = name; await idbSet("library", lib); }
+  if (it) { it.name = name; delete it.auto; await idbSet("library", lib); }   // 이름을 붙이면 자동 정리 대상에서 빠짐
+}
+/** 보관함 캐릭터를 바로 읽기 (같이 띄운 친구용) */
+export async function loadLibraryCharacter(id) {
+  const snap = await idbGet("lib:" + id).catch(() => null);
+  if (!snap?.base || !snap.rig) return null;
+  try {
+    const img = await loadImage(snap.base), base = makeCanvas(CANVAS, CANVAS);
+    base.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0);
+    return { base, rig: snap.rig };
+  } catch { return null; }
+}
+// ── 같이 띄우는 친구들 (보관함 캐릭터를 창 하나씩 더 띄움) ──
+const BUD_KEY = "deskmate.buddies";
+export const MAX_BUDDIES = 4;
+export function getBuddies() { try { const v = JSON.parse(localStorage.getItem(BUD_KEY) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; } catch { return []; } }
+export function setBuddies(list) {
+  list = [...new Set(list)].slice(0, MAX_BUDDIES);
+  localStorage.setItem(BUD_KEY, JSON.stringify(list));
+  channel.postMessage({ type: "buddies", list });
+  return list;
 }
 /** 캐릭터 파일(.coffeemate = JSON) 만들기: 보관함 id 또는 지금 캐릭터 */
 export async function exportCharacter(id = null, name = "캐릭터") {
