@@ -1402,9 +1402,9 @@ export function keepMouthInHead(base, rig) {
  * 실루엣의 아랫변(칸마다 가장 아래 높이)을 보고, 두 발 사이의 몸 아랫선을 기준으로 그보다 아래에 있는 부분 전체를 발로 봄
  * → 발이 몸의 양쪽 모서리에 붙어 있어도 발 모양 그대로 잡힘.
  */
-export function inferStubLegs(base, rig, prevPaint = null) {
-  if (rig.head_only) return null;
-  const W = CANVAS, J = rig.joints, bb = alphaBBox(base); if (!bb) return null;
+/** 몸 아랫선과 그 밑으로 내려온 한 쌍의 발 찾기. 없으면 null (둥근 바닥, 긴 다리 등) */
+function footLine(base) {
+  const W = CANVAS, bb = alphaBBox(base); if (!bb) return null;
   const { data } = ctx2d(base).getImageData(0, 0, W, W);
   const H = bb[3] - bb[1], bw = bb[2] - bb[0];
   const low = new Int32Array(W).fill(-1);   // 칸마다 가장 아래 높이
@@ -1419,11 +1419,29 @@ export function inferStubLegs(base, rig, prevPaint = null) {
   const minDepth = Math.max(4, 0.025 * H);
   if (low[xl] - level < minDepth || low[xr] - level < minDepth) return null;
   if (level < bb[1] + 0.6 * H) return null;   // 가랑이가 너무 높음 = 긴 다리(다른 방식으로 찾을 몫)
+  return { data, bb, H, bw, low, xl, xr, level, depth: Math.max(low[xl], low[xr]) - level };
+}
+
+/**
+ * 짧은 발을 가진 캐릭터에서 다리 붓이 몸 아랫선 위(몸 모서리·옆선)까지 칠해졌으면 그 부분은 몸통으로 되돌림.
+ * 몸 모서리가 다리에 들어가면 다리가 움직일 때 몸의 외곽선이 뜯겨 나가고 발이 따로 놀기 때문. 되돌린 칸 수를 돌려줌
+ */
+export function clipStubLegPaint(base, paint) {
+  const F = footLine(base); if (!F || F.depth > 0.2 * F.H) return 0;
+  const W = CANVAS, L = BRUSH_CODE.l_leg, R = BRUSH_CODE.r_leg;
+  let n = 0;
+  for (let y = 0; y <= F.level; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (paint[i] === L || paint[i] === R) { paint[i] = BRUSH_CODE.torso; n++; } }
+  return n;
+}
+
+export function inferStubLegs(base, rig, prevPaint = null) {
+  if (rig.head_only) return null;
+  const F = footLine(base); if (!F) return null;
+  const W = CANVAS, J = rig.joints, { data, bb, H, bw, low, xl, xr, level } = F;
   // 이미 긴 다리를 찾은 캐릭터는 그대로 둠. 짧은 발이면 몸 아랫선 아래만 발로 다시 잡음(뼈 둘레로 잡으면 몸 모서리까지 다리가 됨)
   if (rig.has_legs !== false && !rig.one_color) {
     if (rig.has_arms !== false) return null;   // 팔다리를 다 찾은 캐릭터는 건드리지 않음
-    const depth = Math.max(low[xl], low[xr]) - level;
-    if (depth > 0.2 * H) return null;
+    if (F.depth > 0.2 * H) return null;
   }
   const lIsLeft = J.l_shoulder[0] <= J.r_shoulder[0];
   const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (10)
+
+- Short feet: when the leg brush also covers the body's corners or sides, the part above the body's bottom line goes back to the body. Before, the body corner became part of the leg, so the body outline was torn off and the feet came loose when they moved.
+
 ## 0.4.x - 2026-12-22 (9)
 
 - Painting short feet with the left/right leg brush no longer makes them look cut off. The leg axis used to run diagonally (from the corner nearest the body center to the farthest corner), so poses that straighten the legs rotated the feet under the body. Short feet (up to 15% of body height) now get an upright axis from top center to bottom center.

@@ -665,6 +665,7 @@ function smartFill(pts) {
   return `그 범위에 따로 나뉜 조각이 없어서, 그린 모양 그대로 ${label}(으)로 칠했어요.`;
 }
 function commitPaint() {
+  E.clipStubLegPaint(base, paintArr);   // 짧은 발: 다리 칠이 몸 아랫선 위로 올라간 부분은 몸통으로 (몸 외곽선이 뜯기지 않게)
   rig.paint = E.encodePaint(paintArr);
   // 팔·다리를 칠했으면 자동으로 '있음'
   for (const v of new Set(paintArr)) {
