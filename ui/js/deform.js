@@ -12,6 +12,7 @@ const PARENT = {
   l_uarm: ["torso", "all"], r_uarm: ["torso", "all"], l_farm: ["l_uarm", "all"], r_farm: ["r_uarm", "all"],
   l_thigh: ["torso", "all"], r_thigh: ["torso", "all"], l_shin: ["l_thigh", "all"], r_shin: ["r_thigh", "all"],
 };
+const ALSO = { tail: ["head", "l_uarm", "r_uarm", "l_thigh", "r_thigh"] };   // 꼬리가 추가로 꿰매지는 이웃
 const ROOT_JOINT = { l_uarm: "l_shoulder", r_uarm: "r_shoulder", l_thigh: "l_hip", r_thigh: "r_hip" };
 const BONE = {
   l_uarm: ["l_shoulder", "l_elbow"], l_farm: ["l_elbow", "l_hand"], r_uarm: ["r_shoulder", "r_elbow"], r_farm: ["r_elbow", "r_hand"],
@@ -94,14 +95,17 @@ export function buildMesh(seg, parts, J, headR) {
   const find = i => { while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i]; } return i; };
   names.forEach((p, pi) => {
     const rel = PARENT[p]; if (!rel) return;
-    const qi = names.indexOf(rel[0]); if (qi < 0) return;
-    let jc = null, jr = 0;
-    if ((rel[1] === "joint" || seg.softLimbs?.has(p)) && ROOT_JOINT[p]) { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
-    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
-      const a = keyId.get((pi * G + gy) * G + gx), b = keyId.get((qi * G + gy) * G + gx);
-      if (a === undefined || b === undefined) continue;
-      if (jc && Math.hypot(gx * step - jc[0], gy * step - jc[1]) > jr) continue;
-      uf[find(a)] = find(b);
+    // 꼬리는 몸통뿐 아니라 머리 옆에도 붙어 있는 일이 많음 → 맞닿은 쪽 모두에 꿰맴 (한쪽만 꿰매면 흔들 때 다른 쪽이 벌어짐)
+    for (const parent of [rel[0], ...(ALSO[p] || [])]) {
+      const qi = names.indexOf(parent); if (qi < 0) continue;
+      let jc = null, jr = 0;
+      if ((rel[1] === "joint" || seg.softLimbs?.has(p)) && ROOT_JOINT[p]) { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
+      for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+        const a = keyId.get((pi * G + gy) * G + gx), b = keyId.get((qi * G + gy) * G + gx);
+        if (a === undefined || b === undefined) continue;
+        if (jc && Math.hypot(gx * step - jc[0], gy * step - jc[1]) > jr) continue;
+        uf[find(a)] = find(b);
+      }
     }
   });
   const remap = new Int32Array(n0).fill(-1); let n = 0;

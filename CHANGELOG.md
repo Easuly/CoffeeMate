@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (11)
+
+- The tail no longer comes apart from the character. It was stitched only to the torso, so a tail that also sits next to the head (or an arm or leg) opened a gap there when it wagged or the head moved. It is now stitched to every part it touches and stretches instead.
+
 ## 0.4.x - 2026-12-22 (10)
 
 - Short feet: when the leg brush also covers the body's corners or sides, the part above the body's bottom line goes back to the body. Before, the body corner became part of the leg, so the body outline was torn off and the feet came loose when they moved.
