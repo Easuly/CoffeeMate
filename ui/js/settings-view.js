@@ -70,6 +70,7 @@ export const SETTINGS_HTML = `
             <canvas id="editor"></canvas>
             <div class="tip" id="tip"></div>
           </div>
+          <div class="smartTip" id="smartTip" hidden>✨ <b>스마트 그리기</b>가 켜져 있어요. 부위를 고르고 대충 동그라미를 그리면, 그 안에서 그 부위로 보이는 곳만 알아서 칠해요. 인식이 약할 수 있으니, <b>체크를 풀면</b> 붓으로 자세하게 원하는 대로 칠할 수 있어요. <i>(눌러서 닫기)</i></div>
           <div class="card toolCard">
             <div class="modeBar">
               <span class="modeLabel" id="modeLabel"></span>
@@ -81,6 +82,7 @@ export const SETTINGS_HTML = `
             <div class="row brushRow" id="brushRow">
               <label class="penSize">붓 크기 <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b></label>
               <div class="grow"></div>
+              <label class="sw snapSw" id="smartLabel" title="대충 동그라미를 그리면 그 안에서 부위로 보이는 곳만 칠해요"><input type="checkbox" id="smartDraw" checked><span></span>스마트 그리기</label>
               <label class="sw snapSw" title="칠하기 시작한 색 면 밖으로는 안 칠해져요. 대충 칠해도 테두리 선에서 멈춰요"><input type="checkbox" id="snapLine" checked><span></span>선 안에서만</label>
               <button class="btn ghost small" id="paintUndo" title="Ctrl+Z">↶ 되돌리기</button>
               <button class="btn ghost small" id="paintClear" title="지금 칠한 걸 버리고 자동 인식 결과로 다시 칠해요">자동으로 다시 칠하기</button>

@@ -503,6 +503,7 @@ function zoomAt(f, sx = ES / 2, sy = ES / 2) {   // sx, sy: 화면(편집기) �
   view.ox = wx - sx / view.z; view.oy = wy - sy / view.z; clampView(); drawEditor();
 }
 let basePix = null;
+let smartPts = null;   // 스마트 그리기: 이번에 그린 선의 점들 (떼는 순간 한꺼번에 판단)
 let regs = null, strokeRegion = -1;   // 색 면 지도(선 안에서만 칠하기), 이번 붓질이 시작한 면
 
 /** 편집 가능한 점: 관절 + (눈을 찾았으면) 두 눈 */
@@ -587,9 +588,37 @@ function stamp(bx, by) {
   const code = E.BRUSH_CODE[curBrush], r = brushSize / 2 / K / view.z, W = E.CANVAS;
   const pg = paintLayer.getContext("2d"), col = E.BRUSHES[code][2];
   pg.fillStyle = `rgb(${col})`; pg.beginPath(); pg.arc(bx, by, r, 0, Math.PI * 2); pg.fill();
+  if (smartPts) { smartPts.push([bx, by]); return; }   // 스마트 그리기는 선만 보여주고, 칠하기는 떼는 순간에
   for (let y = Math.max(0, Math.floor(by - r)); y <= Math.min(W - 1, Math.ceil(by + r)); y++)
     for (let x = Math.max(0, Math.floor(bx - r)); x <= Math.min(W - 1, Math.ceil(bx + r)); x++)
       if ((x - bx) ** 2 + (y - by) ** 2 <= r * r && (strokeRegion < 0 || regs.own[y * W + x] === strokeRegion)) paintArr[y * W + x] = code;
+}
+/**
+ * 스마트 그리기: 그린 모양(동그라미·낙서)과 그 안쪽을 범위로 보고,
+ * 그 범위에 '대부분 들어온 색 면'들을 통째로 칠함 (소매·손처럼 테두리로 나뉜 조각 = 부위).
+ * 그런 면이 없으면(몸과 같은 색으로 이어진 부위 등) 그린 모양 그대로 칠함.
+ */
+function smartFill(pts) {
+  const W = E.CANVAS, code = E.BRUSH_CODE[curBrush];
+  if (!pts.length) return "";
+  const c = E.makeCanvas(W, W), g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = g.strokeStyle = "#fff"; g.lineJoin = g.lineCap = "round"; g.lineWidth = Math.max(2, brushSize / K / view.z);
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); g.stroke();
+  const m = g.getImageData(0, 0, W, W).data;
+  if (!regs) regs = E.flatRegions(base);
+  if (!regs.ownTot) { regs.ownTot = new Map(); for (let i = 0; i < W * W; i++) { const id = regs.own[i]; if (id >= 0) regs.ownTot.set(id, (regs.ownTot.get(id) || 0) + 1); } }
+  const inside = new Map(); let any = 0;
+  for (let i = 0; i < W * W; i++) { if (m[i * 4 + 3] < 100) continue; const id = regs.own[i]; if (id < 0) continue; any++; inside.set(id, (inside.get(id) || 0) + 1); }
+  if (!any) return "캐릭터 위에 그려 주세요.";
+  const pick = new Set();
+  for (const [id, n] of inside) { const tot = regs.ownTot.get(id); if (tot >= 20 && n / tot >= 0.6) pick.add(id); }
+  const label = E.BRUSHES[code][1];
+  if (pick.size) {
+    for (let i = 0; i < W * W; i++) if (pick.has(regs.own[i]) && paintArr[i] !== E.BRUSH_CODE.eye) paintArr[i] = code;
+    return `✨ 그린 범위에서 ${label}(으)로 보이는 조각 ${pick.size}개를 칠했어요. 틀리면 되돌리기(Ctrl+Z) 하거나 스마트 그리기를 풀고 직접 칠하세요.`;
+  }
+  for (let i = 0; i < W * W; i++) if (m[i * 4 + 3] >= 100 && regs.own[i] >= 0 && paintArr[i] !== E.BRUSH_CODE.eye) paintArr[i] = code;
+  return `그 범위에 따로 나뉜 조각이 없어서, 그린 모양 그대로 ${label}(으)로 칠했어요.`;
 }
 function commitPaint() {
   rig.paint = E.encodePaint(paintArr);
@@ -617,7 +646,8 @@ ed.addEventListener("pointerdown", e => {
   stroking = true; lastPt = [p[0] / K, p[1] / K];
   // 선 안에서만: 붓을 댄 곳의 색 면 밖으로는 안 칠함 (눈 붓·지우개는 자유롭게, 빈 곳에서 시작해도 자유롭게)
   strokeRegion = -1;
-  if ($("snapLine").checked && curBrush !== "eye") {
+  smartPts = $("smartDraw").checked && curBrush !== "eye" && curBrush !== "auto" ? [] : null;
+  if (!smartPts && $("snapLine").checked && curBrush !== "eye") {
     if (!regs) regs = E.flatRegions(base);
     const xi = Math.round(lastPt[0]), yi = Math.round(lastPt[1]);
     if (xi >= 0 && yi >= 0 && xi < E.CANVAS && yi < E.CANVAS) strokeRegion = regs.own[yi * E.CANVAS + xi];
@@ -651,7 +681,11 @@ addEventListener("keydown", e => { if (e.code === "Space" && $("tab-rig").classL
 addEventListener("keyup", e => { if (e.code === "Space") { spaceDown = false; ed.style.cursor = ""; } });
 ed.addEventListener("pointerup", () => {
   if (panning) { panning = null; ed.style.cursor = ""; return; }
-  if (mode === "brush" && stroking) { stroking = false; commitPaint(); return; }
+  if (mode === "brush" && stroking) {
+    stroking = false;
+    if (smartPts) { const pts = smartPts; smartPts = null; $("appNote").textContent = smartFill(pts); }
+    commitPaint(); return;
+  }
 });
 ed.addEventListener("pointerleave", () => { hoverJ = null; cursorW = null; showTip(null); if (mode !== "joints") drawEditor(); });
 $("findApp").onclick = () => {
@@ -794,4 +828,16 @@ document.querySelector(".workOnly")?.classList.toggle("off", cfg.work_enabled ==
   ta.addEventListener("change", save);
   check();
   $("remindTest").onclick = () => channel.postMessage({ type: "remind-test" });
+}
+
+// ── 스마트 그리기 안내: 부위 인식 탭에 처음 들어오면 반짝, 누르면 스르륵 사라짐 ──
+{
+  let shown = false;
+  const tip = $("smartTip"), lab = $("smartLabel");
+  const dismiss = () => { if (tip.hidden) return; tip.classList.add("out"); lab.classList.remove("hint"); setTimeout(() => { tip.hidden = true; tip.classList.remove("out"); }, 650); };
+  document.querySelector('.nav[data-tab="rig"]').addEventListener("click", () => {
+    if (shown || !base) return;
+    shown = true; tip.hidden = false; lab.classList.add("hint");
+  });
+  tip.addEventListener("click", dismiss); lab.addEventListener("click", dismiss);
 }

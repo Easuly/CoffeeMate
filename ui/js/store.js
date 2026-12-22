@@ -141,6 +141,7 @@ export async function saveToLibrary(name, id = null, auto = false) {
   for (const old of autos) { lib.splice(lib.indexOf(old), 1); await idbDel("lib:" + old.id); }
   await idbSet("library", lib);
   localStorage.setItem(CUR_KEY, id);
+  channel.postMessage({ type: "lib-changed", id });   // 이 캐릭터를 띄워 둔 친구 창이 새 모습으로 바뀌게
   return item;
 }
 async function applySnapshot(snap) {

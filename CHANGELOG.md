@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (3)
+
+- Smart drawing (on by default in the Parts tab): pick a part and draw a rough circle; only the pieces inside it that look like a separate part (color areas mostly enclosed by the circle) are painted. If there is no such piece, the drawn shape is painted as it is. Untick it to paint freely by hand. A hint is highlighted when the Parts tab is first opened and fades when clicked.
+- A buddy window reloads when its saved character is overwritten.
+
 ## 0.4.x - 2026-12-22 (2)
 
 Recognition

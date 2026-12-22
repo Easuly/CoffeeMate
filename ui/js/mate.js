@@ -367,6 +367,7 @@ function syncBuddies() {   // 메인 창: 목록에 있는 친구 창을 띄움
 channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();
   if (ev.data?.type === "buddies") { if (buddyId) { if (!ev.data.list?.includes(buddyId)) closeSelf(); } else syncBuddies(); }
+  if (buddyId && ev.data?.type === "lib-changed" && ev.data.id === buddyId) loadPuppet();   // 덮어쓴 캐릭터 다시 읽기
   if (buddyId) return;   // 아래는 메인 캐릭터만
   if (ev.data?.type === "character") loadPuppet().then(() => showBubble("새 캐릭터 준비 완료!", 6));
   if (ev.data?.type === "pose" && puppet) setPose(ev.data.pose);
