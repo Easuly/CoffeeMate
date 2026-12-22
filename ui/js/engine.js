@@ -1712,6 +1712,7 @@ export function rigFromPaint(base, rig, paint) {
     px[c] = bestComp;
   }
   const has = c => (px[c] || []).length >= 40;
+  const bbAll = alphaBBox(base), bodyH = bbAll ? bbAll[3] - bbAll[1] : W;
   if (px[C.eye]) px[C.head] = (px[C.head] || []).concat(px[C.eye]);   // 눈은 머리의 일부
   const torso = has(C.torso) ? cen(px[C.torso]) : J.pelvis;
   if (has(C.head)) {
@@ -1732,7 +1733,17 @@ export function rigFromPaint(base, rig, paint) {
       if (d >= maxd * 0.85) far.push(i);
       if (d >= maxd * 0.42 && d <= maxd * 0.58) midL.push(i);
     }
-    const e = cen(far), m = midL.length ? cen(midL) : [(r[0] + e[0]) / 2, (r[1] + e[1]) / 2];
+    let e = cen(far), m = midL.length ? cen(midL) : [(r[0] + e[0]) / 2, (r[1] + e[1]) / 2];
+    if (!isArm) {
+      // 뭉툭한 발(몸 높이의 15% 이하): 뿌리를 "몸 중심에 가까운 구석", 끝을 "거기서 가장 먼 구석"으로 잡으면 축이 비스듬해져서
+      // 포즈가 다리를 아래로 펼 때 발이 몸 밑으로 돌아 들어가 잘려 보임 → 맨 위 가운데에서 맨 아래 가운데로, 곧게 세움
+      let x0 = W, x1 = 0, y0 = W, y1 = 0;
+      for (const i of list) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (y1 - y0 <= 0.15 * bodyH) {
+        const cut = Math.max(2, (y1 - y0) * 0.2), low = list.filter(i => ((i / W) | 0) >= y1 - cut);
+        e = [cen(low)[0], y1]; r = [e[0], y0]; m = [e[0], (y0 + y1) / 2];
+      }
+    }
     J[root] = pt(r); J[mid] = pt(m); J[end] = pt(e);
   };
   const arms = [has(C.l_arm), has(C.r_arm)], legs = [has(C.l_leg), has(C.r_leg)];

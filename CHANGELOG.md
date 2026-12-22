@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (9)
+
+- Painting short feet with the left/right leg brush no longer makes them look cut off. The leg axis used to run diagonally (from the corner nearest the body center to the farthest corner), so poses that straighten the legs rotated the feet under the body. Short feet (up to 15% of body height) now get an upright axis from top center to bottom center.
+
 ## 0.4.x - 2026-12-22 (8)
 
 - Background removal no longer shaves 1 px off the whole outline. Thin whiskers and hair (1-2 px) used to vanish; in a test 11% of whisker pixels survived before, 100% now. Edge pixels are instead un-mixed from the background color (partial transparency, color restored), so no background tint remains.
