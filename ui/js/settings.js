@@ -125,21 +125,26 @@ const step = (name, st) => { const el = document.querySelector(`[data-step="${na
 const tick = () => new Promise(r => setTimeout(r, 30));   // 화면 갱신할 틈
 
 /** 배경 제거: 로컬 AI로 주인공 위치를 먼저 찾고(실패하면 색 기준만), 가장자리는 색·선으로 정밀하게 */
-async function cutBackground(src) {
+async function cutBackground(src, both = false) {
   const guide = alreadyCut(src) ? null : await saliency(src);
-  return E.removeBackground(src, 40, guide);
+  const shown = E.removeBackground(src, 40, guide);
+  // both: 인식 전용 판(윤곽을 1px 깎고 작은 조각을 뺀 예전 방식)도 같이 돌려줌
+  return both ? { shown, recog: E.removeBackground(src, 40, guide, { legacy: true }) } : shown;
 }
 /** 원본 캔버스 → 배경 제거·인식까지 (steps 표시는 show=true일 때) */
 async function analyze(orig, show = true) {
   const st = (n, v) => show && step(n, v);
   st("bg", "run"); await tick();
-  return analyzeCleaned(await cutBackground(E.ensureMinSize(orig)), show);
+  const cut = await cutBackground(E.ensureMinSize(orig), true);
+  return analyzeCleaned(cut.shown, show, cut.recog);
 }
 /** 배경을 지운 캔버스 → 부위 인식 */
-async function analyzeCleaned(cleaned, show = true) {
+async function analyzeCleaned(cleaned, show = true, recog = null) {
   const st = (n, v) => show && step(n, v);
   const cutOff = E.touchesEdge(cleaned);
-  const b = E.normalize(cleaned);
+  // 화면에 쓰는 그림(shown)은 가는 선을 지키려고 깎지 않음. 인식은 예전처럼 윤곽을 1px 깎은 사본(b)으로 함:
+  // 팔과 몸 사이의 좁은 틈이 또렷해야 부위가 제대로 갈리기 때문 (좌표 차이는 1px 이내)
+  const shown = E.normalize(cleaned), b = E.normalizeLike(recog || E.erodeAlpha(cleaned), cleaned);
   st("bg", "ok"); st("sil", "run"); await tick();
   const heur = E.autoDetect(b);
   st("sil", "ok"); st("ai", "run"); await tick();
@@ -160,6 +165,8 @@ async function analyzeCleaned(cleaned, show = true) {
     result.rig.face = again;
     if (Math.hypot(again.l[0] - before.l[0], again.l[1] - before.l[1]) + Math.hypot(again.r[0] - before.r[0], again.r[1] - before.r[1]) < 6) break;
   }
+  if (result.rig.face) E.keepMouthInHead(b, result.rig);
+  E.dropFaceArms(result.rig);
   // 자동 인식이 '얼굴만'이라고 해도 몸의 흔적(높은 눈, 두 발)이 있으면 몸이 있는 캐릭터
   if (result.rig.head_only && E.hasBodySigns(b, result.rig.face)) { result.rig.head_only = false; }
   if (E.isHeadOnly(b, result.rig.face, regions)) {
@@ -178,7 +185,7 @@ async function analyzeCleaned(cleaned, show = true) {
     }
   }
   result.rig.side = E.looksSideways(b, result.rig.face, regions);
-  return { base: b, rig: result.rig, used: result.used, cleaned };
+  return { base: shown, rig: result.rig, used: result.used, cleaned };
 }
 
 async function importImage(file) {

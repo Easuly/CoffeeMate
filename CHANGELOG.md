@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (8)
+
+- Background removal no longer shaves 1 px off the whole outline. Thin whiskers and hair (1-2 px) used to vanish; in a test 11% of whisker pixels survived before, 100% now. Edge pixels are instead un-mixed from the background color (partial transparency, color restored), so no background tint remains.
+- Small detached parts near the body (a star, a detached ear) are kept instead of being deleted as specks. Large detached objects the model calls background are still removed.
+- Recognition still runs on the old 1 px-eroded mask at identical coordinates, so part recognition is unchanged by the new edges.
+- Stub feet: found from the body's bottom line, so feet at the corners of a wide body are painted as whole feet instead of slivers running up the sides. Short feet replace wrongly detected legs when no arms were found.
+- Inferred arms and stub feet no longer spread to unpainted areas around the bones.
+- Attached-arm search is skipped when no eyes were found (eyes were mistaken for arm lines) and ignores solid blobs.
+- Arms placed at eye height are dropped; the neck is kept below the mouth.
+- Tests: hole counter for pose renders, thin-part survival test.
+
 ## 0.4.x - 2026-12-22 (7)
 
 - Part recognition now looks at the silhouette shape first (distance transform): thin parts sticking out of the body are found regardless of color or outlines.

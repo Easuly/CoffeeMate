@@ -179,12 +179,13 @@ function guidedCut(d, w, h, G, known = null) {   // known: 이미 배경으로 �
  * 배경 제거. guide(선택)는 cutout.saliency()가 준 "주인공일 가능성" — 있으면
  *  · 사진·복잡한 배경도 지우고  · 배경과 같은 색 캐릭터가 선 틈으로 같이 지워지는 걸 막고  · 팔 사이처럼 갇힌 배경도 지움
  */
-export function removeBackground(src, tol = 40, guide = null) {
+export function removeBackground(src, tol = 40, guide = null, opt = {}) {   // opt.legacy: 예전 마무리(작은 덩어리 일괄 삭제 + 1px 깎기)로 비교용
   const w = src.width, h = src.height;
   const out = makeCanvas(w, h);
   const g = ctx2d(out);
   g.drawImage(src, 0, 0);
   const id = g.getImageData(0, 0, w, h), d = id.data, n = w * h;
+  const src0 = new Uint8Array(n); for (let i = 0; i < n; i++) src0[i] = d[i * 4 + 3] > 40 ? 1 : 0;   // 원본에서 보이던 칸
   const border = [];
   const step = Math.max(1, Math.floor(Math.min(w, h) / 120));
   for (let x = 0; x < w; x += step) border.push(x, (h - 1) * w + x);
@@ -275,8 +276,8 @@ export function removeBackground(src, tol = 40, guide = null) {
         }
         sums.push(sum); sizes.push(qt);
       }
-      const best = Math.max(...sums);
-      if (best > 0) for (let i = 0; i < n; i++) { const c = comp[i]; if (c >= 0 && sums[c] < best * 0.1 && sums[c] / sizes[c] < 60) isBg[i] = 1; }
+      const best = Math.max(...sums), bigN = Math.max(...sizes);
+      if (best > 0) for (let i = 0; i < n; i++) { const c = comp[i]; if (c >= 0 && sums[c] < best * 0.1 && sums[c] / sizes[c] < 60 && sizes[c] >= bigN * 0.02) isBg[i] = 1; }   // 작은 조각(수염·장식일 수 있음)은 아래 얼룩 정리에서 따로 판단
     }
     if (G && plain && gArea > n * 0.01) {
       // 액자·테두리가 있는 그림: 색으로는 거의 안 지워졌는데 길잡이는 훨씬 작은 주인공을 가리킴
@@ -327,9 +328,79 @@ export function removeBackground(src, tol = 40, guide = null) {
     }
     A = new Uint8Array(n); for (let i = 0; i < n; i++) A[i] = isBg[i] ? 0 : d[i * 4 + 3];
   }
-  keepMainParts(A, w, h);
-  // 1px 깎고 살짝 부드럽게 (흰 테두리 잔상 제거)
-  const er = new Uint8Array(n);
+  if (opt.legacy) {
+    keepMainParts(A, w, h, null);
+    const er = new Uint8Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let m = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m = Math.min(m, A[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)]);
+      er[y * w + x] = m;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, wt = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const k = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1);
+        s += er[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)] * k; wt += k;
+      }
+      d[(y * w + x) * 4 + 3] = Math.round(s / wt);
+    }
+    g.putImageData(id, 0, 0);
+    return out;
+  }
+  keepMainParts(A, w, h, d);
+  // 가장자리 마무리: 깎지 않음(1~2px 수염·털이 통째로 사라지던 원인). 대신 배경과 맞닿은 칸마다
+  // "이 색은 안쪽 색 F와 바깥 배경색 B가 얼마나 섞인 것인가"를 구해 그만큼만 투명하게 하고, 색은 F로 되돌려 배경색 물듦을 없앰.
+  const edge = new Uint8Array(n);   // 1 = 배경과 맞닿은 캐릭터 칸
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (A[i] < 40) continue;
+    let hit = x === 0 || y === 0 || x === w - 1 || y === h - 1 ? 0 : (A[i - 1] < 40 || A[i + 1] < 40 || A[i - w] < 40 || A[i + w] < 40 || A[i - w - 1] < 40 || A[i - w + 1] < 40 || A[i + w - 1] < 40 || A[i + w + 1] < 40) ? 1 : 0;
+    edge[i] = hit;
+  }
+  const rgb = new Uint8ClampedArray(n * 3);   // 원래 색 (아래에서 d를 고치므로 따로 둠)
+  for (let i = 0; i < n; i++) { rgb[i * 3] = d[i * 4]; rgb[i * 3 + 1] = d[i * 4 + 1]; rgb[i * 3 + 2] = d[i * 4 + 2]; }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x; if (!edge[i]) continue;
+    let br = 0, bgc = 0, bb = 0, bn = 0, fr = 0, fgc = 0, fb = 0, fn = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const j = i + dy * w + dx;
+      if (A[j] < 40) { if (src0[j]) { br += rgb[j * 3]; bgc += rgb[j * 3 + 1]; bb += rgb[j * 3 + 2]; bn++; } }
+      else if (!edge[j]) { fr += rgb[j * 3]; fgc += rgb[j * 3 + 1]; fb += rgb[j * 3 + 2]; fn++; }
+    }
+    if (!bn) continue;                      // 원래부터 투명한 곳과 맞닿음 → 그대로
+    const B0 = br / bn, B1 = bgc / bn, B2 = bb / bn;
+    let F0, F1, F2;
+    if (fn) { F0 = fr / fn; F1 = fgc / fn; F2 = fb / fn; }
+    else {                                  // 가는 선: 안쪽 칸이 없으면 둘레에서 배경과 가장 다른 색을 선의 본래 색으로 봄
+      let best = -1;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const j = i + dy * w + dx; if (A[j] < 40) continue;
+        const dd = (rgb[j * 3] - B0) ** 2 + (rgb[j * 3 + 1] - B1) ** 2 + (rgb[j * 3 + 2] - B2) ** 2;
+        if (dd > best) { best = dd; F0 = rgb[j * 3]; F1 = rgb[j * 3 + 1]; F2 = rgb[j * 3 + 2]; }
+      }
+    }
+    const v0 = F0 - B0, v1 = F1 - B1, v2 = F2 - B2, len2 = v0 * v0 + v1 * v1 + v2 * v2;
+    if (len2 < 900) continue;               // 안팎 색이 거의 같음 → 물들 것도 없으니 그대로
+    const c0 = rgb[i * 3] - B0, c1 = rgb[i * 3 + 1] - B1, c2 = rgb[i * 3 + 2] - B2;
+    const t = (c0 * v0 + c1 * v1 + c2 * v2) / len2;
+    const r0 = c0 - t * v0, r1 = c1 - t * v1, r2 = c2 - t * v2;
+    if (r0 * r0 + r1 * r1 + r2 * r2 > 1600 || t >= 0.92) continue;   // 두 색의 혼합이 아니거나(제3의 색: 외곽선 등) 거의 안쪽 색 → 그대로
+    const a = t < 0.12 ? 0 : t;
+    A[i] = Math.round(A[i] * a);
+    d[i * 4] = F0; d[i * 4 + 1] = F1; d[i * 4 + 2] = F2;
+  }
+  for (let i = 0; i < n; i++) d[i * 4 + 3] = A[i];
+  g.putImageData(id, 0, 0);
+  return out;
+}
+
+/** 자잘한 얼룩 제거: 가장 큰 덩어리 + 그 2% 이상 되는 덩어리만 남김 */
+/** 윤곽을 1px 깎은 사본 (인식 전용). 화면에 쓰는 그림은 가는 선을 지키려고 깎지 않지만,
+ *  관절 찾기는 팔과 몸 사이의 좁은 틈이 또렷해야 둘을 가르므로 깎은 실루엣을 봄 */
+export function erodeAlpha(src) {
+  const w = src.width, h = src.height, out = makeCanvas(w, h), g = ctx2d(out);
+  g.drawImage(src, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data, n = w * h, A = new Uint8Array(n), er = new Uint8Array(n);
+  for (let i = 0; i < n; i++) A[i] = d[i * 4 + 3];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let m = 255;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m = Math.min(m, A[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)]);
@@ -337,18 +408,15 @@ export function removeBackground(src, tol = 40, guide = null) {
   }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0, wt = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const k = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1);
-      s += er[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)] * k; wt += k;
-    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1); s += er[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)] * k; wt += k; }
     d[(y * w + x) * 4 + 3] = Math.round(s / wt);
   }
   g.putImageData(id, 0, 0);
   return out;
 }
 
-/** 자잘한 얼룩 제거: 가장 큰 덩어리 + 그 2% 이상 되는 덩어리만 남김 */
-function keepMainParts(A, w, h) {
+/** 자잘한 얼룩 제거. d(원본 색)를 주면: 몸 가까이 있고 몸에 있는 색으로 된 작은 덩어리(떨어진 수염·장식)는 살림 — 잘못 지운 것은 사용자가 알아채기 어려워서 애매하면 남김 */
+function keepMainParts(A, w, h, d = null) {
   const n = w * h, comp = new Int32Array(n).fill(-1), sizes = [], q = new Int32Array(n);
   for (let s = 0; s < n; s++) {
     if (A[s] < 40 || comp[s] >= 0) continue;
@@ -362,8 +430,18 @@ function keepMainParts(A, w, h) {
     sizes.push(cnt);
   }
   if (!sizes.length) return;
-  const big = Math.max(...sizes);
-  for (let i = 0; i < n; i++) if (comp[i] >= 0 && sizes[comp[i]] < big * 0.02) A[i] = 0;
+  const big = Math.max(...sizes), bigId = sizes.indexOf(big);
+  const keep = new Uint8Array(sizes.length);
+  if (d) {
+    const main = new Uint8Array(n), hist = new Uint32Array(4096);
+    const bin = i => ((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4);
+    for (let i = 0; i < n; i++) if (comp[i] === bigId) { main[i] = 1; hist[bin(i)]++; }
+    const near = boxDilate(main, w, h, Math.round(Math.max(w, h) * 0.08));
+    const touch = new Uint32Array(sizes.length), same = new Uint32Array(sizes.length), dust = Math.max(12, n * 0.00004), common = Math.max(8, big * 0.0005);
+    for (let i = 0; i < n; i++) { const c = comp[i]; if (c < 0 || c === bigId) continue; if (near[i]) touch[c]++; if (hist[bin(i)] >= common) same[c]++; }
+    for (let c = 0; c < sizes.length; c++) keep[c] = sizes[c] >= dust && touch[c] > 0 && (same[c] >= sizes[c] * 0.5 || sizes[c] >= big * 0.0004) ? 1 : 0;
+  }
+  for (let i = 0; i < n; i++) if (comp[i] >= 0 && sizes[comp[i]] < big * 0.02 && !keep[comp[i]]) A[i] = 0;
 }
 
 export function alphaBBox(c, thr = 12) {
@@ -385,6 +463,17 @@ export function normalizeInfo(c, fill = 0.92) {
   const s = Math.min(CANVAS * fill / w, CANVAS * fill / h);
   const nw = Math.max(1, Math.round(w * s)), nh = Math.max(1, Math.round(h * s));
   return { bx: bb[0], by: bb[1], sx: nw / w, sy: nh / h, ox: Math.round((CANVAS - nw) / 2), oy: CANVAS - nh - Math.round(CANVAS * 0.02) };
+}
+/** like를 정규화할 때와 똑같은 위치·배율로 c를 정규화 (같은 그림의 다른 판을 좌표가 겹치게 맞출 때) */
+export function normalizeLike(c, like, fill = 0.92) {
+  const bb = alphaBBox(like) || [0, 0, like.width, like.height];
+  const w = bb[2] - bb[0], h = bb[3] - bb[1];
+  const s = Math.min(CANVAS * fill / w, CANVAS * fill / h);
+  const nw = Math.max(1, Math.round(w * s)), nh = Math.max(1, Math.round(h * s));
+  const out = makeCanvas(CANVAS, CANVAS), g = out.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(c, bb[0], bb[1], w, h, Math.round((CANVAS - nw) / 2), CANVAS - nh - Math.round(CANVAS * 0.02), nw, nh);
+  return out;
 }
 export function normalize(c, fill = 0.92) {
   const bb = alphaBBox(c) || [0, 0, c.width, c.height];
@@ -928,6 +1017,11 @@ export function segment(base, rig) {
   const painted = new Set();
   if (paint) {
     const idx = k => PARTS.indexOf(k);
+    // 어림으로 찾은 팔(soft_arms)·뭉툭한 발(stub_legs)은 칠해진 만큼만: 안 칠해진 곳이 뼈 둘레라는 이유로 팔다리가 되지 않게 몸통으로 둠
+    if (rig.soft_arms || rig.stub_legs) {
+      const torsoIdx = idx("torso"), lock = new Set([...(rig.soft_arms ? ["l_uarm", "l_farm", "r_uarm", "r_farm"] : []), ...(rig.stub_legs ? ["l_thigh", "l_shin", "r_thigh", "r_shin"] : [])].map(idx));
+      for (let i = 0; i < N; i++) if (A[i] && !paint[i] && lock.has(labels[i])) labels[i] = torsoIdx;
+    }
     for (let i = 0; i < N; i++) {
       const code = paint[i];
       if (!code || !A[i]) continue;
@@ -1278,28 +1372,79 @@ export function protrusions(base, frac = 0.4) {
   return { list: list.filter(c => c.n >= area * 0.003), R, area };
 }
 
-/** 다리를 못 찾은 캐릭터: 실루엣 맨 아래로 튀어나온 한 쌍을 '뭉툭한 발'로 잡음 (팔보다 먼저 정해서 팔이 발을 가져가지 못하게 함) */
-export function inferStubLegs(base, rig, prevPaint = null, P = protrusions(base)) {
-  if (!P || rig.has_legs !== false && !rig.one_color) return null;
+/** 팔이 눈높이에 잡혔으면(얼굴을 가로지르는 띠가 됨) 근거 없는 팔이므로 없앰 */
+export function dropFaceArms(rig) {
+  const f = rig.face, J = rig.joints;
+  if (!f || rig.has_arms === false) return false;
+  const ry = Math.max(f.l[3], f.r[3]), eyeBot = Math.max(f.l[1], f.r[1]) + ry;
+  if (Math.max(J.l_hand[1], J.r_hand[1], J.l_elbow[1], J.r_elbow[1]) > eyeBot + 2 * ry) return false;
+  rig.has_arms = false;
+  return true;
+}
+
+/** 입이 머리에 들어가게: 목이 입보다 위에 잡혔으면(얼굴 한가운데가 접히게 됨) 입 아래로 내림 */
+export function keepMouthInHead(base, rig) {
+  const face = rig.face, J = rig.joints, bb = alphaBBox(base);
+  if (!face || !bb) return false;
+  const m = findMouth(base, face); if (!m) return false;
+  const H = bb[3] - bb[1], want = m[1] + Math.max(m[2] * 2.5, 0.05 * H);
+  if (J.neck[1] >= m[1] + m[2] + 0.02 * H || want > bb[3] - 0.2 * H) return false;
+  const r1 = v => Math.round(v * 10) / 10, dy = want - J.neck[1];
+  J.neck = [J.neck[0], r1(want)]; J.head = [J.head[0], r1(J.head[1] + dy / 2)];
+  // 팔은 어깨·팔꿈치·손을 함께 내림 (일부만 옮기면 팔 모양이 틀어져 몸에 구멍이 남)
+  for (const sd of ["l", "r"]) if (J[sd + "_shoulder"][1] < want + 0.03 * H) for (const k of ["_shoulder", "_elbow", "_hand"]) J[sd + k] = [J[sd + k][0], r1(Math.min(bb[3] - 2, J[sd + k][1] + dy))];
+  if (J.pelvis[1] < want + 0.2 * (bb[3] - want)) J.pelvis = [J.pelvis[0], r1(want + 0.55 * (bb[3] - want))];
+  return true;
+}
+
+/**
+ * 다리를 못 찾은 캐릭터: 몸 아랫선보다 밑으로 내려온 한 쌍을 '뭉툭한 발'로 잡음 (팔보다 먼저 정해서 팔이 발을 가져가지 못하게 함).
+ * 실루엣의 아랫변(칸마다 가장 아래 높이)을 보고, 두 발 사이의 몸 아랫선을 기준으로 그보다 아래에 있는 부분 전체를 발로 봄
+ * → 발이 몸의 양쪽 모서리에 붙어 있어도 발 모양 그대로 잡힘.
+ */
+export function inferStubLegs(base, rig, prevPaint = null) {
+  if (rig.head_only) return null;
   const W = CANVAS, J = rig.joints, bb = alphaBBox(base); if (!bb) return null;
+  const { data } = ctx2d(base).getImageData(0, 0, W, W);
   const H = bb[3] - bb[1], bw = bb[2] - bb[0];
-  const feet = P.list.filter(c => c.y1 >= bb[3] - 1 - 0.03 * H && c.cy > bb[1] + 0.8 * H && c.y1 - c.y0 >= 0.025 * H && c.n < P.area * 0.08).sort((a, b) => b.n - a.n).slice(0, 2);
-  if (feet.length < 2 || Math.abs(feet[0].cx - feet[1].cx) < 0.1 * bw) return null;
-  feet.sort((a, b) => a.cx - b.cx);
+  const low = new Int32Array(W).fill(-1);   // 칸마다 가장 아래 높이
+  for (let x = bb[0]; x < bb[2]; x++) for (let y = bb[3] - 1; y >= bb[1]; y--) if (data[(y * W + x) * 4 + 3] > 40) { low[x] = y; break; }
+  const mx = (bb[0] + bb[2]) / 2;
+  let xl = -1, xr = -1;
+  for (let x = bb[0]; x < mx - bw * 0.04; x++) if (low[x] >= 0 && (xl < 0 || low[x] > low[xl])) xl = x;
+  for (let x = bb[2] - 1; x > mx + bw * 0.04; x--) if (low[x] >= 0 && (xr < 0 || low[x] > low[xr])) xr = x;
+  if (xl < 0 || xr < 0 || xr - xl < bw * 0.15) return null;
+  let level = W;   // 두 발 사이에서 몸 아랫선이 가장 높이 올라간 곳
+  for (let x = xl; x <= xr; x++) if (low[x] >= 0 && low[x] < level) level = low[x];
+  const minDepth = Math.max(4, 0.025 * H);
+  if (low[xl] - level < minDepth || low[xr] - level < minDepth) return null;
+  if (level < bb[1] + 0.6 * H) return null;   // 가랑이가 너무 높음 = 긴 다리(다른 방식으로 찾을 몫)
+  // 이미 긴 다리를 찾은 캐릭터는 그대로 둠. 짧은 발이면 몸 아랫선 아래만 발로 다시 잡음(뼈 둘레로 잡으면 몸 모서리까지 다리가 됨)
+  if (rig.has_legs !== false && !rig.one_color) {
+    if (rig.has_arms !== false) return null;   // 팔다리를 다 찾은 캐릭터는 건드리지 않음
+    const depth = Math.max(low[xl], low[xr]) - level;
+    if (depth > 0.2 * H) return null;
+  }
   const lIsLeft = J.l_shoulder[0] <= J.r_shoulder[0];
   const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);
-  feet.forEach((c, k) => {
+  const r1 = v => Math.round(v * 10) / 10;
+  let ok = 0;
+  [xl, xr].forEach((xc, k) => {
+    let a = xc, b = xc;   // 발의 가로 범위: 아랫변이 몸 아랫선보다 아래인 칸이 이어지는 동안
+    while (a - 1 >= bb[0] && low[a - 1] > level + 1) a--;
+    while (b + 1 < bb[2] && low[b + 1] > level + 1) b++;
+    if (b - a + 1 < Math.max(3, bw * 0.02) || b - a + 1 > bw * 0.45) return;
     const s = (k === 0) === lIsLeft ? "l" : "r", code = BRUSH_CODE[s + "_leg"];
-    let tx = 0, tn = 0, bx = 0, bn = 0;
-    for (const i of c.idx) {
-      if (paint[i] !== BRUSH_CODE.eye) paint[i] = code;
-      const x = i % W, y = (i / W) | 0;
-      if (y <= c.y0 + 2) { tx += x; tn++; } if (y >= c.y1 - 2) { bx += x; bn++; }
+    let bx = 0, bn = 0, by = 0;
+    for (let x = a; x <= b; x++) {
+      for (let y = level + 1; y <= low[x]; y++) { const i = y * W + x; if (data[i * 4 + 3] > 40 && paint[i] !== BRUSH_CODE.eye) paint[i] = code; }
+      if (low[x] >= low[xc] - 2) { bx += x; bn++; } by = Math.max(by, low[x]);
     }
-    const hip = [tx / tn, c.y0], foot = [bx / bn, c.y1 - 1];
-    const r1 = v => Math.round(v * 10) / 10;
+    const hip = [(a + b) / 2, level + 1], foot = [bx / bn, by];
     J[s + "_hip"] = hip.map(r1); J[s + "_foot"] = foot.map(r1); J[s + "_knee"] = [(hip[0] + foot[0]) / 2, (hip[1] + foot[1]) / 2].map(r1);
+    ok++;
   });
+  if (ok < 2) return null;
   rig.has_legs = true; rig.stub_legs = true;
   return paint;
 }
@@ -1419,6 +1564,7 @@ export function refineArmsByRegions(base, rig, face, R = flatRegions(base)) {
  * 반환: 칠하기 배열(없으면 null). rig의 팔 관절도 같이 맞춤.
  */
 export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatRegions(base)) {
+  if (!face) return null;   // 눈 위치를 모르면 눈·볼을 팔 선으로 착각할 수 있어 하지 않음
   const W = CANVAS, J = rig.joints, bb = alphaBBox(base); if (!bb) return null;
   const { data } = R, H = bb[3] - bb[1];
   const B = regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 14);
@@ -1455,6 +1601,9 @@ export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatReg
     const ys = pts.map(p => p[1]).sort((a, b) => a - b), xs = pts.map(p => p[0]).sort((a, b) => a - b);
     const y0 = ys[Math.floor(ys.length * 0.05)], y1 = ys[Math.floor(ys.length * 0.95)];
     if (y1 - y0 < 0.05 * H) continue;   // 세로로 뻗은 선이어야 팔
+    // 꽉 찬 덩어리(눈·볼터치·단추)는 선이 아님: 차지한 상자를 절반 넘게 메우고 길쭉하지도 않으면 제외
+    const x0p = xs[Math.floor(xs.length * 0.05)], x1p = xs[Math.floor(xs.length * 0.95)], bwp = x1p - x0p + 1, bhp = y1 - y0 + 1;
+    if (pts.length > bwp * bhp * 0.45 && Math.max(bwp, bhp) < Math.min(bwp, bhp) * 2.2) continue;
     const xb = xs[Math.floor(xs.length * (side < 0 ? 0.8 : 0.2))];   // 선의 안쪽 끝 → 팔 띠의 경계
     const code = BRUSH_CODE[(side < 0) === lIsLeft ? "l_arm" : "r_arm"];
     const top = Math.max(Math.round(yTop), y0 - Math.round((y1 - y0) * 0.35)), bot = Math.min(Math.round(yBot), y1 + Math.round(m * 0.6));
