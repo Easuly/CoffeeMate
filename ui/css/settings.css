@@ -226,3 +226,60 @@ button.partRow.on { background: rgba(124,155,255,.22); box-shadow: inset 0 0 0 1
 .smartTip.out { opacity: 0; animation: none; }
 #smartLabel.hint { border-radius: 8px; box-shadow: 0 0 0 2px rgba(124,155,255,.75), 0 0 14px rgba(124,155,255,.5); padding: 2px 6px; transition: box-shadow .6s; }
 .brushRow { flex-wrap: wrap; row-gap: 6px; }
+
+/* ───── 창 크기에 맞춰 정렬 ───── */
+.tab { max-width: 1120px; }
+/* 부위 인식: 편집기는 창 너비·높이에 맞춰 커지고, 오른쪽 카드들은 자리가 나면 두 줄로 */
+.rigWrap { display: flex; gap: 14px; align-items: flex-start; }
+.editorCol { flex: 0 0 auto; width: clamp(300px, min(calc((100vw - 290px) * 0.52), calc(100vh - 250px)), 560px); }
+.editorCard { padding: 10px; }
+#editor { width: 100%; height: auto; aspect-ratio: 1; }
+.smartTip { max-width: none; }
+.rigSide { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; align-content: start; }
+.rigSide > .card { margin-bottom: 0; min-width: 0; }
+#rigPreview { max-width: 260px; margin: 0 auto; }
+/* 칠하기 도구: 묶음별로 정리 */
+.toolCard { padding: 0; margin-top: 14px; overflow: hidden; }
+.toolHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 11px 14px; background: rgba(255,255,255,.04); }
+.toolSec { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--hair); }
+.toolSec .secT { flex: none; width: 76px; font-size: 12px; font-weight: 650; color: var(--ink-2); }
+.toolSec input[type=range] { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.toolSec > b { flex: none; width: 40px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.toolSec.opts { align-items: flex-start; }
+.optGrid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; min-width: 0; }
+.optSw { display: flex; align-items: flex-start; gap: 9px; margin: 0; cursor: pointer; }
+.optSw > span { margin-top: 2px; }
+.optSw b { display: block; font-size: 13px; }
+.optSw small { display: block; font-size: 11.5px; color: var(--ink-3); line-height: 1.4; margin-top: 1px; }
+.toolSec.btns { justify-content: flex-end; flex-wrap: wrap; }
+#smartLabel.hint { padding: 4px 6px; margin: -4px -6px; }
+/* 캐릭터 탭: 좁으면 그림을 위로 */
+.dropInfo { min-width: 0; flex: 1; }
+.src { width: clamp(150px, 20vw, 240px); height: auto; aspect-ratio: 1; }
+.libBar { flex-wrap: wrap; }
+.assess { max-width: 100%; }
+/* 입력 묶음: 넓으면 3~4칸, 좁으면 1칸 */
+.form { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+@media (max-width: 980px) {
+  main { padding: 20px 18px 30px; }
+  .side { width: 176px; }
+  .drop { flex-direction: column; align-items: flex-start; }
+  .editorCol { width: clamp(280px, min(calc(100vw - 500px), calc(100vh - 230px)), 420px); }
+}
+@media (max-width: 780px) {
+  .rigWrap { flex-direction: column; }
+  .editorCol { width: min(100%, calc(100vh - 220px)); min-width: 280px; }
+  .rigSide { width: 100%; }
+}
+
+/* 오른쪽 카드: 높이가 달라도 빈틈 없이 쌓이게 */
+.rigSide { display: block; columns: 2 215px; column-gap: 14px; }
+.rigSide > .card { break-inside: avoid; margin-bottom: 14px; display: block; }
+.optSw { flex-wrap: nowrap !important; }
+.optSw small { margin-left: 0 !important; }
+.optSw > div { min-width: 0; }
+.penSize.full { flex-wrap: wrap; white-space: nowrap; margin-left: 0; }
+.penSize.full input { flex: 1; min-width: 80px; width: auto; }
+.optSw small { padding-left: 0 !important; width: auto !important; margin-top: 1px !important; }
+.optSw { padding: 0; }
+.libEmpty { grid-column: 1 / -1; }

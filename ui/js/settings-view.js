@@ -72,29 +72,30 @@ export const SETTINGS_HTML = `
           </div>
           <div class="smartTip" id="smartTip" hidden>✨ <b>스마트 그리기</b>가 켜져 있어요. 부위를 고르고 대충 동그라미를 그리면, 그 안에서 그 부위로 보이는 곳만 알아서 칠해요. 인식이 약할 수 있으니, <b>체크를 풀면</b> 붓으로 자세하게 원하는 대로 칠할 수 있어요. <i>(눌러서 닫기)</i></div>
           <div class="card toolCard">
-            <div class="modeBar">
+            <div class="toolHead">
               <span class="modeLabel" id="modeLabel"></span>
-              <div class="grow"></div>
               <div class="zoomBox" title="휠: 확대·축소 / 오른쪽 버튼·Space+드래그: 이동">
                 <button class="btn ghost small" id="zoomOut">−</button><b id="zoomVal">100%</b><button class="btn ghost small" id="zoomIn">+</button><button class="btn ghost small" id="zoomFit">맞춤</button>
               </div>
             </div>
-            <div class="row brushRow" id="brushRow">
-              <label class="penSize">붓 크기 <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b></label>
-              <div class="grow"></div>
-              <label class="sw snapSw" id="smartLabel" title="대충 동그라미를 그리면 그 안에서 부위로 보이는 곳만 칠해요"><input type="checkbox" id="smartDraw" checked><span></span>스마트 그리기</label>
-              <label class="sw snapSw" title="칠하기 시작한 색 면 밖으로는 안 칠해져요. 대충 칠해도 테두리 선에서 멈춰요"><input type="checkbox" id="snapLine" checked><span></span>선 안에서만</label>
+            <div class="toolSec" id="brushRow">
+              <span class="secT">붓 크기</span>
+              <input type="range" id="brushSize" min="4" max="80" step="2" value="20"><b id="brushSizeVal">20px</b>
+            </div>
+            <div class="toolSec opts">
+              <span class="secT">칠하는 방식</span>
+              <div class="optGrid">
+                <label class="sw optSw" id="smartLabel"><input type="checkbox" id="smartDraw" checked><span></span><div><b>스마트 그리기</b><small>대충 동그라미를 그리면 부위로 보이는 곳만</small></div></label>
+                <label class="sw optSw"><input type="checkbox" id="snapLine" checked><span></span><div><b>선 안에서만</b><small>붓이 테두리 선 밖으로 안 번짐</small></div></label>
+              </div>
+            </div>
+            <div class="toolSec btns">
               <button class="btn ghost small" id="paintUndo" title="Ctrl+Z">↶ 되돌리기</button>
-              <button class="btn ghost small" id="paintClear" title="지금 칠한 걸 버리고 자동 인식 결과로 다시 칠해요">자동으로 다시 칠하기</button>
+              <button class="btn ghost small" id="paintClear" title="지금 칠한 걸 버리고 자동 인식 결과로 다시 칠해요">⟲ 자동으로 다시 칠하기</button>
             </div>
           </div>
         </div>
         <div class="rigSide">
-          <div class="card">
-            <h3>다시 인식</h3>
-            <div class="row"><button class="btn" id="btnAuto">로컬 AI로 다시 찾기</button><button class="btn ghost" id="btnOnline" title="온라인 AI 탭에 키가 있어야 해요">온라인 AI</button></div>
-            <p class="note" id="rigInfo"></p>
-          </div>
           <div class="card">
             <h3>칠할 부위</h3>
             <label class="sw"><input type="checkbox" id="stretchOn"><span></span>관절을 늘려서 움직이기 <small>끄면 부위를 잘라서 돌려요</small></label>
@@ -108,6 +109,11 @@ export const SETTINGS_HTML = `
             <label class="sw"><input type="checkbox" id="blinkOn"><span></span>눈 깜빡이기</label>
             <label class="penSize full">눈꺼풀 크기 <input type="range" id="eyeScale" min="0.6" max="1.8" step="0.05"><b id="eyeScaleVal"></b></label>
             <p class="note" id="eyeInfo"></p>
+          </div>
+          <div class="card">
+            <h3>다시 인식</h3>
+            <div class="row"><button class="btn" id="btnAuto">로컬 AI로 다시 찾기</button><button class="btn ghost" id="btnOnline" title="온라인 AI 탭에 키가 있어야 해요">온라인 AI</button></div>
+            <p class="note" id="rigInfo"></p>
           </div>
           <div class="card">
             <h3>미리보기</h3>

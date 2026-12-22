@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (4)
+
+- Parts tab tools regrouped: part and zoom on top, brush size, painting options (smart drawing, inside the lines) with a short description each, and undo/repaint buttons.
+- Layout follows the window size: the part editor grows and shrinks with the window, the side cards stack in one or two columns without gaps, form fields reflow, and the character tab stacks at narrow widths.
+
 ## 0.4.x - 2026-12-22 (3)
 
 - Smart drawing (on by default in the Parts tab): pick a part and draw a rough circle; only the pieces inside it that look like a separate part (color areas mostly enclosed by the circle) are painted. If there is no such piece, the drawn shape is painted as it is. Untick it to paint freely by hand. A hint is highlighted when the Parts tab is first opened and fades when clicked.
