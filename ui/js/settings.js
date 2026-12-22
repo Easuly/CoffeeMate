@@ -167,10 +167,13 @@ async function analyzeCleaned(cleaned, show = true) {
     if (!result.rig.face) { result.rig.face = E.detectFace(b, E.segment(b, result.rig)); result.rig.blink = !!result.rig.face; }
   }
   else {
+    // 다리를 못 찾았으면 맨 아래 돌출부 한 쌍을 발로 먼저 정함 (그 뒤에 팔을 찾아야 팔이 발까지 내려오지 않음)
+    const legPaint = E.inferStubLegs(b, result.rig);
+    if (legPaint) result.rig.paint = E.encodePaint(legPaint);
     E.refineArmsByRegions(b, result.rig, result.rig.face, regions);   // 짧은 앞발 캐릭터
     // 팔을 못 찾았거나 아주 짧게 잡혔으면: 몸 안쪽 선으로 '몸에 붙은 팔' 찾기
     if (!result.rig.paws && (result.rig.one_color || result.rig.has_arms === false || E.rigLevel(b, { ...result.rig, has_legs: false }) === "simple")) {
-      const ap = E.inferAttachedArms(b, result.rig, result.rig.face, null, regions);
+      const ap = E.inferAttachedArms(b, result.rig, result.rig.face, legPaint, regions);
       if (ap) result.rig.paint = E.encodePaint(ap);
     }
   }
@@ -747,6 +750,9 @@ function ensureFullPaint() {
   const prev = E.decodePaint(rig.paint);
   const seg = E.segment(base, rig);
   paintArr = E.paintFromLabels(base, seg, prev);
+  // 어림으로 찾은 팔·발은 찾은 만큼만: 안 칠해진 곳까지 팔다리로 번지지 않게 몸통으로 둠
+  const C = E.BRUSH_CODE, lock = [...(rig.soft_arms ? [C.l_arm, C.r_arm] : []), ...(rig.stub_legs ? [C.l_leg, C.r_leg] : [])];
+  if (lock.length && prev) for (let i = 0; i < paintArr.length; i++) if (!prev[i] && lock.includes(paintArr[i])) paintArr[i] = C.torso;
   // 자동으로 찾은 눈도 '눈' 색으로 칠해 둠 → 보이고, 틀리면 바로 고칠 수 있게
   if (rig.face && !paintArr.includes(E.BRUSH_CODE.eye)) {
     const W = E.CANVAS, code = E.BRUSH_CODE.eye;

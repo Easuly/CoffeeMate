@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (7)
+
+- Part recognition now looks at the silhouette shape first (distance transform): thin parts sticking out of the body are found regardless of color or outlines.
+  - Characters without detected legs get their two bottom bumps as stub feet. Feet are fixed before arms, so arms no longer run down to the feet.
+  - Attached arms and stub feet stay exactly as found (unpainted areas no longer turn into arm or leg).
+  - "Find ears and tail" also finds ears that have the same color as the head.
+- Local pose model: left/right is decided once at the shoulders (hips for legs), so crossed arms no longer get mixed up.
+- Background editor: new Smart mode. Roughly circle what to erase or restore and the line snaps to the nearest outline or color edge; a single click toggles one color area.
+- Background editor: tall pictures are now fully visible, tools wrap on narrow windows.
+- Background removal: line drawings and characters with the same color as the background keep their ears (fixes a 0.4.29 regression).
+- Added a recognition score script (labelled points per test image) to catch regressions.
+
 ## 0.4.x - 2026-12-22 (6)
 
 - Stronger background removal. A small built-in model (U2-Net-p, 4.5 MB, runs offline) first finds where the character is; edges are then fitted to colors and lines as before.

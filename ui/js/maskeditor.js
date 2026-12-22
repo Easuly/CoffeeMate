@@ -17,7 +17,7 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     let alpha = readAlpha(cleaned);
     const autoAlpha = readAlpha(autoCleaned || cleaned);
     const undo = [];
-    let mode = "keep", size = 24, drawing = false, last = null;
+    let mode = "keep", size = 24, drawing = false, last = null, smart = false, loop = null;
 
     // 지워진 곳은 흐리게(원본 22%), 남은 곳은 그대로
     const out = g.createImageData(W, H);
@@ -48,6 +48,109 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     function line(a, b) {
       const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(1, size * scale() / 4)));
       for (let s = 1; s <= steps; s++) stamp(a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps);
+    }
+    // ── 스마트: 대충 둘러싸면, 선을 가까운 경계(외곽선·색이 바뀌는 곳)에 맞춰서 그 안을 지우거나 살림 ──
+    // 그린 선에서 d 이내의 띠만 "어느 쪽인지 모름"으로 두고, 확실한 안쪽·바깥쪽에서 각각 색이 덜 바뀌는 길로 번져 들어가 만나는 곳을 경계로 삼음.
+    // 색 비교는 살짝 흐린 그림으로 함 → 사진의 자글자글한 무늬에 덜 흔들림. 한 번만 누르면 그 자리의 색 면 하나.
+    function smartApply(pts) {
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const tap = pts.length < 4 || (x1 - x0) * (y1 - y0) < 64;   // 그냥 한 번 누름 → 그 자리의 면 하나
+      const d = Math.max(5, Math.round(14 * scale()));   // 선 양쪽으로 화면 기준 14px쯤 (확대하면 더 정밀)
+      const m = tap ? Math.round(Math.max(W, H) * 0.35) : d + 3;
+      const bx0 = Math.max(0, Math.floor(x0 - m)), by0 = Math.max(0, Math.floor(y0 - m)), bx1 = Math.min(W - 1, Math.ceil(x1 + m)), by1 = Math.min(H - 1, Math.ceil(y1 + m));
+      const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, n = bw * bh;
+      const gi = i => (by0 + ((i / bw) | 0)) * W + bx0 + i % bw;   // 상자 안 번호 → 그림 전체 번호
+      // 상자 안 그림을 5×5로 흐림
+      const B = new Float32Array(n * 3), T = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const k = gi(i) * 4; B[i * 3] = src[k]; B[i * 3 + 1] = src[k + 1]; B[i * 3 + 2] = src[k + 2]; }
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) for (let c = 0; c < 3; c++) {
+        let sum = 0, cnt = 0; for (let d = -2; d <= 2; d++) { const xx = x + d; if (xx >= 0 && xx < bw) { sum += B[(y * bw + xx) * 3 + c]; cnt++; } }
+        T[(y * bw + x) * 3 + c] = sum / cnt;
+      }
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) for (let c = 0; c < 3; c++) {
+        let sum = 0, cnt = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy >= 0 && yy < bh) { sum += T[(yy * bw + x) * 3 + c]; cnt++; } }
+        B[(y * bw + x) * 3 + c] = sum / cnt;
+      }
+      const step = (a, b) => Math.max(Math.abs(B[a * 3] - B[b * 3]), Math.abs(B[a * 3 + 1] - B[b * 3 + 1]), Math.abs(B[a * 3 + 2] - B[b * 3 + 2]));
+      // 바뀔 수 있는 칸: 지우기 = 지금 보이는 칸, 살리기 = 지워졌지만 원본에는 있는 칸
+      const can = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { const k = gi(i); can[i] = mode === "keep" ? (alpha[k] < 128 && srcAlpha[k] > 0 ? 1 : 0) : (alpha[k] >= 128 ? 1 : 0); }
+      const set = i => { const k = gi(i); alpha[k] = mode === "keep" ? srcAlpha[k] : 0; };
+      const seen = new Uint8Array(n), q = new Int32Array(n);
+      let qh = 0, qt = 0;
+      const flood = (ok) => {
+        while (qh < qt) {
+          const i = q[qh++], x = i % bw, y = (i / bw) | 0;
+          for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y > 0 ? i - bw : -1, y < bh - 1 ? i + bw : -1])
+            if (j >= 0 && !seen[j] && can[j] && ok(j) && step(i, j) <= 9) { seen[j] = 1; q[qt++] = j; }
+        }
+      };
+      if (tap) {
+        const px = Math.round(pts[0][0]) - bx0, py = Math.round(pts[0][1]) - by0, s0 = py * bw + px;
+        if (px < 0 || py < 0 || px >= bw || py >= bh || !can[s0]) return 0;
+        seen[s0] = 1; q[qt++] = s0; flood(() => true);
+        let edge = false;
+        for (let k = 0; k < qt && !edge; k++) { const x = q[k] % bw, y = (q[k] / bw) | 0; edge = (x === 0 && bx0 > 0) || (x === bw - 1 && bx1 < W - 1) || (y === 0 && by0 > 0) || (y === bh - 1 && by1 < H - 1); }
+        if (edge || qt > W * H * 0.4) return -1;   // 너무 넓게 이어지는 면은 한 번에 바꾸지 않음
+        for (let k = 0; k < qt; k++) set(q[k]);
+        return qt;
+      }
+      const inside = new Uint8Array(n);
+      {
+        const c = document.createElement("canvas"); c.width = bw; c.height = bh;
+        const cg = c.getContext("2d", { willReadFrequently: true });
+        cg.beginPath(); pts.forEach(([x, y], k) => k ? cg.lineTo(x - bx0, y - by0) : cg.moveTo(x - bx0, y - by0)); cg.closePath(); cg.fill();
+        const d = cg.getImageData(0, 0, bw, bh).data;
+        for (let i = 0; i < n; i++) inside[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+      }
+      // 선(안팎의 경계)에서 d칸까지의 띠를 구함
+      const dist = new Int32Array(n).fill(-1);
+      for (let i = 0; i < n; i++) {
+        const x = i % bw, y = (i / bw) | 0, v = inside[i];
+        if ((x > 0 && inside[i - 1] !== v) || (x < bw - 1 && inside[i + 1] !== v) || (y > 0 && inside[i - bw] !== v) || (y < bh - 1 && inside[i + bw] !== v)) { dist[i] = 0; q[qt++] = i; }
+      }
+      while (qh < qt) {
+        const i = q[qh++], x = i % bw, y = (i / bw) | 0; if (dist[i] >= d) continue;
+        for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y > 0 ? i - bw : -1, y < bh - 1 ? i + bw : -1]) if (j >= 0 && dist[j] < 0) { dist[j] = dist[i] + 1; q[qt++] = j; }
+      }
+      // 띠 밖은 확정(1 = 안, 2 = 밖), 띠 안은 양쪽에서 번져서 정함
+      const lab = new Uint8Array(n), cost = new Uint32Array(n).fill(0xffffffff), done = new Uint8Array(n);
+      const NB = 1100, buckets = Array.from({ length: NB }, () => []);
+      let pending = 0;
+      for (let i = 0; i < n; i++) if (dist[i] < 0 || dist[i] >= d) { lab[i] = inside[i] ? 1 : 2; cost[i] = 0; }
+      for (let i = 0; i < n; i++) {
+        if (!lab[i]) continue;
+        const x = i % bw, y = (i / bw) | 0;
+        if ((x > 0 && !lab[i - 1]) || (x < bw - 1 && !lab[i + 1]) || (y > 0 && !lab[i - bw]) || (y < bh - 1 && !lab[i + bw])) { buckets[0].push(i); pending++; }
+      }
+      for (let cur = 0; pending > 0; cur++) {
+        const b = buckets[cur % NB];
+        for (let k = 0; k < b.length; k++) {
+          const i = b[k]; pending--;
+          if (done[i] || cost[i] !== cur) continue;
+          done[i] = 1;
+          const x = i % bw, y = (i / bw) | 0;
+          for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y > 0 ? i - bw : -1, y < bh - 1 ? i + bw : -1]) {
+            if (j < 0 || done[j] || cost[j] === 0) continue;
+            const nc = cur + 1 + Math.min(1000, Math.round(Math.max(0, step(i, j) - 3) * 6));
+            if (nc < cost[j]) { cost[j] = nc; lab[j] = lab[i]; buckets[nc % NB].push(j); pending++; }
+          }
+        }
+        b.length = 0;
+      }
+      let changed = 0;
+      for (let i = 0; i < n; i++) if (lab[i] === 1 && can[i]) { set(i); changed++; }
+      return changed;
+    }
+    const smartNote = t => { $("maskSmartNote").textContent = t; };
+    function drawLoop() {
+      g.putImageData(out, 0, 0);
+      if (!loop || loop.length < 2) return;
+      const lw = Math.max(1.5, 2 * scale());
+      g.save(); g.lineJoin = "round"; g.lineWidth = lw; g.setLineDash([lw * 3, lw * 2]);
+      g.strokeStyle = mode === "keep" ? "#7ee2a8" : "#ff8a8a";
+      g.beginPath(); loop.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.restore();
     }
     const cursor = $("maskCursor");
     function moveCursor(e) {
@@ -106,16 +209,33 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     wrap.addEventListener("mousedown", noAuto); wrap.addEventListener("auxclick", noAuto);
     const onDown = e => {
       if (pan || e.button !== 0 || space) return;
-      undo.push(alpha.slice()); if (undo.length > 25) undo.shift(); drawing = true; last = toImg(e); stamp(...last); cv.setPointerCapture(e.pointerId); };
+      undo.push(alpha.slice()); if (undo.length > 25) undo.shift(); drawing = true; last = toImg(e); cv.setPointerCapture(e.pointerId);
+      if (smart) loop = [last]; else stamp(...last); };
     const onMove = e => {
       if (pan) return;
-      moveCursor(e); if (!drawing) return; const p = toImg(e); line(last, p); last = p; };
-    const onUp = () => { drawing = false; };
+      moveCursor(e); if (!drawing) return; const p = toImg(e);
+      if (smart) { if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1.5 * scale()) { loop.push(p); last = p; drawLoop(); } return; }
+      line(last, p); last = p; };
+    const onUp = () => {
+      if (drawing && smart && loop) {
+        const pts = loop; loop = null;
+        const nCh = smartApply(pts);
+        if (nCh > 0) { renderAll(); smartNote(mode === "keep" ? "선을 가까운 경계에 맞춰서 살렸어요." : "선을 가까운 경계에 맞춰서 지웠어요."); }
+        else { undo.pop(); g.putImageData(out, 0, 0); smartNote(nCh < 0 ? "너무 넓게 이어진 면이에요. 선으로 둘러싸서 범위를 정해 주세요." : "바뀐 곳이 없어요. 지우기/살리기 중 맞는 쪽인지 확인해 주세요."); }
+      }
+      drawing = false;
+    };
     cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove);
     cv.addEventListener("pointerup", onUp); cv.addEventListener("pointerleave", onLeave);
 
     const setMode = m => { mode = m; $("penKeep").classList.toggle("on", m === "keep"); $("penErase").classList.toggle("on", m === "erase"); };
     setMode("keep");
+    const setSmart = on => {
+      smart = on; $("penSmart").classList.toggle("on", on);
+      smartNote(on ? "스마트: 지우거나 살릴 곳을 대충 둘러싸면, 선을 가까운 경계(외곽선·색이 바뀌는 곳)에 맞춰 줘요. 한 번만 누르면 그 색 면 하나. 확대하면 더 정밀해요." : "");
+    };
+    setSmart(false);
+    $("penSmart").onclick = () => setSmart(!smart);
     $("penKeep").onclick = () => setMode("keep");
     $("penErase").onclick = () => setMode("erase");
     $("penSize").value = size; $("penSizeVal").textContent = size + "px";

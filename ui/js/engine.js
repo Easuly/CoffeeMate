@@ -242,6 +242,14 @@ export function removeBackground(src, tol = 40, guide = null) {
         else if (G) { isBg = guidedCut(d, w, h, G); guided = true; }                                  // 사진·복잡한 배경
       }
     }
+    // 선으로만 그린 그림(남은 것이 듬성듬성)은 길잡이가 선 안쪽·떨어진 귀를 자주 놓치므로, 아래의 길잡이 보정을 건너뛰고 예전 방식(선 두껍게 하기)으로 처리
+    let lineArt = false;
+    {
+      let x0 = w, y0 = h, x1 = -1, y1 = -1, fg = 0;
+      for (let i = 0; i < n; i++) if (!isBg[i]) { fg++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      lineArt = plain && x1 >= 0 && fg / Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1)) < 0.35;
+    }
+    if (lineArt) plain = false;
     if (G && plain && gArea > n * 0.01) {
       // ① 배경과 같은 색 캐릭터: 선의 틈으로 안쪽까지 지워졌으면 되살림
       const k = Math.max(3, Math.round(Math.max(w, h) * 0.012));
@@ -278,8 +286,11 @@ export function removeBackground(src, tol = 40, guide = null) {
     }
     if (G && plain && gArea > n * 0.01) {
       // ② 팔과 몸 사이처럼 캐릭터에 갇힌 배경색 구멍: 길잡이도 배경이라고 하면 지움
-      const seen = new Uint8Array(n), q = new Int32Array(n), minHole = Math.max(30, n * 0.0003);
-      for (let s0 = 0; s0 < n; s0++) {
+      // 단, 캐릭터 자체가 배경과 같은 색이면(흰 배경의 흰 캐릭터) 귀 안쪽 같은 진짜 부위일 수 있어서 건드리지 않음
+      let sure = 0, sameCol = 0;
+      for (let i = 0; i < n; i++) if (!isBg[i] && G[i] >= 205) { sure++; if (maxd(i) <= 12) sameCol++; }
+      const seen = new Uint8Array(n), q = new Int32Array(n), minHole = sameCol > sure * 0.08 ? Infinity : Math.max(30, n * 0.0003);
+      for (let s0 = 0; s0 < n && minHole < Infinity; s0++) {
         if (seen[s0] || isBg[s0] || maxd(s0) > 12) continue;
         let qh = 0, qt = 0, sum = 0; seen[s0] = 1; q[qt++] = s0;
         while (qh < qt) {
@@ -294,7 +305,7 @@ export function removeBackground(src, tol = 40, guide = null) {
     let x0 = w, y0 = h, x1 = -1, y1 = -1, fg = 0;
     for (let i = 0; i < n; i++) if (!isBg[i]) { fg++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     const boxArea = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
-    if (!guided && x1 >= 0 && fg / boxArea < 0.35 && !(G && gArea > n * 0.01 && agree(isBg) > 0.8)) {
+    if (!guided && x1 >= 0 && fg / boxArea < 0.35) {
       // 선을 r만큼 두껍게 한 벽을 세워 틈(최대 2r)을 막고 다시 채움 → 선 안쪽은 캐릭터로 남음
       const r = Math.max(4, Math.round(Math.max(w, h) * 0.025));
       const wall = new Uint8Array(n);
@@ -1217,6 +1228,82 @@ export function refineByFace(base, rig, face, R = flatRegions(base)) {
  * 귀·꼬리 찾기: 얼굴 면 위쪽에 붙은 작은 면 = 귀, 몸 옆으로 튀어나온 큰 면 = 꼬리.
  * 반환: 부위 칠하기 배열(기존 칠한 곳은 건드리지 않음)과 찾은 개수
  */
+/** 거리 변환: mask가 1인 칸마다 가장 가까운 0까지의 거리 (Felzenszwalb, 가로·세로 한 번씩) */
+function edt(mask, W) {
+  const N = W * W, INF = 1e15, BIG = 1e9, sq = new Float64Array(N), f = new Float64Array(W), o = new Float64Array(W), v = new Int32Array(W), z = new Float64Array(W + 1);
+  const dt1 = () => {
+    let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < W; q++) {
+      const at = p => ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p);
+      let s = at(v[k]);
+      while (s <= z[k]) { k--; s = at(v[k]); }   // z[0] = -INF라서 k는 0 아래로 내려가지 않음
+      k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < W; q++) { while (z[k + 1] < q) k++; const p = v[k]; o[q] = (q - p) * (q - p) + f[p]; }
+  };
+  for (let x = 0; x < W; x++) { for (let y = 0; y < W; y++) f[y] = mask[y * W + x] ? BIG : 0; dt1(); for (let y = 0; y < W; y++) sq[y * W + x] = o[y]; }
+  const out = new Float32Array(N);
+  for (let y = 0; y < W; y++) { for (let x = 0; x < W; x++) f[x] = sq[y * W + x]; dt1(); for (let x = 0; x < W; x++) out[y * W + x] = Math.sqrt(Math.min(o[x], 1e9)); }
+  return out;
+}
+
+/**
+ * 실루엣에서 "몸 덩어리보다 가늘게 튀어나온 곳"(귀·발·튀어나온 팔다리)을 찾음.
+ * 몸에 들어가는 가장 큰 원 반지름 R의 frac배 굵기로 실루엣을 다듬었을 때(열림) 사라지는 부분이 돌출부.
+ * 색이나 선과 상관없이 모양만 보므로, 머리와 같은 색인 귀·외곽선 없는 발도 잡힘.
+ */
+export function protrusions(base, frac = 0.4) {
+  const W = CANVAS, N = W * W, { data } = ctx2d(base).getImageData(0, 0, W, W);
+  const M = new Uint8Array(N); let area = 0;
+  for (let i = 0; i < N; i++) if (data[i * 4 + 3] > 40) { M[i] = 1; area++; }
+  if (area < 200) return null;
+  const D = edt(M, W); let R = 0;
+  for (let i = 0; i < N; i++) if (D[i] > R) R = D[i];
+  const r = R * frac, notCore = new Uint8Array(N);
+  for (let i = 0; i < N; i++) notCore[i] = D[i] > r ? 0 : 1;
+  const D2 = edt(notCore, W);
+  const comp = new Int32Array(N).fill(-1), q = new Int32Array(N), list = [];
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!M[s0] || D2[s0] <= r + 0.5 || comp[s0] >= 0) continue;
+    let qh = 0, qt = 0, sx = 0, sy = 0, x0 = W, x1 = -1, y0 = W, y1 = -1; comp[s0] = list.length; q[qt++] = s0;
+    while (qh < qt) {
+      const i = q[qh++], x = i % W, y = (i / W) | 0; sx += x; sy += y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < W - 1 ? i + W : -1])
+        if (j >= 0 && M[j] && D2[j] > r + 0.5 && comp[j] < 0) { comp[j] = list.length; q[qt++] = j; }
+    }
+    list.push({ idx: q.slice(0, qt), n: qt, cx: sx / qt, cy: sy / qt, x0, x1, y0, y1 });
+  }
+  return { list: list.filter(c => c.n >= area * 0.003), R, area };
+}
+
+/** 다리를 못 찾은 캐릭터: 실루엣 맨 아래로 튀어나온 한 쌍을 '뭉툭한 발'로 잡음 (팔보다 먼저 정해서 팔이 발을 가져가지 못하게 함) */
+export function inferStubLegs(base, rig, prevPaint = null, P = protrusions(base)) {
+  if (!P || rig.has_legs !== false && !rig.one_color) return null;
+  const W = CANVAS, J = rig.joints, bb = alphaBBox(base); if (!bb) return null;
+  const H = bb[3] - bb[1], bw = bb[2] - bb[0];
+  const feet = P.list.filter(c => c.y1 >= bb[3] - 1 - 0.03 * H && c.cy > bb[1] + 0.8 * H && c.y1 - c.y0 >= 0.025 * H && c.n < P.area * 0.08).sort((a, b) => b.n - a.n).slice(0, 2);
+  if (feet.length < 2 || Math.abs(feet[0].cx - feet[1].cx) < 0.1 * bw) return null;
+  feet.sort((a, b) => a.cx - b.cx);
+  const lIsLeft = J.l_shoulder[0] <= J.r_shoulder[0];
+  const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);
+  feet.forEach((c, k) => {
+    const s = (k === 0) === lIsLeft ? "l" : "r", code = BRUSH_CODE[s + "_leg"];
+    let tx = 0, tn = 0, bx = 0, bn = 0;
+    for (const i of c.idx) {
+      if (paint[i] !== BRUSH_CODE.eye) paint[i] = code;
+      const x = i % W, y = (i / W) | 0;
+      if (y <= c.y0 + 2) { tx += x; tn++; } if (y >= c.y1 - 2) { bx += x; bn++; }
+    }
+    const hip = [tx / tn, c.y0], foot = [bx / bn, c.y1 - 1];
+    const r1 = v => Math.round(v * 10) / 10;
+    J[s + "_hip"] = hip.map(r1); J[s + "_foot"] = foot.map(r1); J[s + "_knee"] = [(hip[0] + foot[0]) / 2, (hip[1] + foot[1]) / 2].map(r1);
+  });
+  rig.has_legs = true; rig.stub_legs = true;
+  return paint;
+}
+
 export function findAppendages(base, rig, face, prevPaint = null, R = flatRegions(base)) {
   const J = rig.joints, W = CANVAS, adj = regionAdjacency(R);
   const bb = alphaBBox(base); if (!bb) return null;
@@ -1249,14 +1336,27 @@ export function findAppendages(base, rig, face, prevPaint = null, R = flatRegion
   }
   ears.sort((a, b) => b.n - a.n); tails.sort((a, b) => b.n - a.n);
   const pick = { ear: ears.slice(0, 2), tail: tails.slice(0, 1) };
-  if (!pick.ear.length && !pick.tail.length) return { paint: null, ears: 0, tail: 0 };
+  // 머리와 같은 색이라 면으로 안 갈리는 귀: 실루엣에서 눈 위로 솟은 돌출부 한 쌍
+  let shapeEars = [];
+  {
+    const P = protrusions(base);
+    const eyeY = face ? Math.min(face.l[1] - face.l[3], face.r[1] - face.r[3]) : J.head[1];
+    const mid = face ? (face.l[0] + face.r[0]) / 2 : J.head[0];
+    const c = P ? P.list.filter(c => c.cy < eyeY && c.n < P.area * 0.15).sort((a, b) => b.n - a.n) : [];
+    const l = c.find(e => e.cx < mid), r = c.find(e => e.cx >= mid);
+    if (l && r && Math.min(l.n, r.n) > Math.max(l.n, r.n) * 0.4) shapeEars = [l, r];
+    if (shapeEars.length && shapeEars[0].n + shapeEars[1].n <= pick.ear.reduce((a, e) => a + e.n, 0) * 0.8) shapeEars = [];   // 면으로 찾은 귀가 더 크면 그쪽을 씀
+  }
+  if (shapeEars.length) pick.ear = [];
+  if (!pick.ear.length && !pick.tail.length && !shapeEars.length) return { paint: null, ears: 0, tail: 0 };
   const paint = prevPaint ? prevPaint.slice() : new Uint8Array(W * W);
   const code = new Map();
   for (const r of pick.ear) code.set(r.id, BRUSH_CODE.ear);
   for (const r of pick.tail) code.set(r.id, BRUSH_CODE.tail);
   // 찾은 면은 덮어 칠함(전체가 이미 칠해진 상태라도), 단 직접 칠한 눈은 그대로
   for (let i = 0; i < W * W; i++) { const c = code.get(R.own[i]); if (c !== undefined && paint[i] !== BRUSH_CODE.eye) paint[i] = c; }
-  return { paint, ears: pick.ear.length, tail: pick.tail.length };
+  for (const e of shapeEars) for (const i of e.idx) if (paint[i] !== BRUSH_CODE.eye) paint[i] = BRUSH_CODE.ear;
+  return { paint, ears: pick.ear.length + shapeEars.length, tail: pick.tail.length };
 }
 
 
@@ -1326,7 +1426,8 @@ export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatReg
   const axis = (J.neck[0] + J.pelvis[0]) / 2;
   // 팔이 있을 만한 높이: 눈(또는 목) 아래 ~ 골반 조금 아래
   const yTop = Math.max(J.neck[1], face ? Math.max(face.l[1], face.r[1]) + 3 * Math.max(face.l[3], face.r[3]) : 0);
-  const yBot = Math.min(bb[3] - 0.16 * H, J.neck[1] + (bb[3] - J.neck[1]) * 0.72);   // 맨 아래(발·다리 선)는 팔이 아님
+  let yBot = Math.min(bb[3] - 0.16 * H, J.neck[1] + (bb[3] - J.neck[1]) * 0.72);   // 맨 아래(발·다리 선)는 팔이 아님
+  if (rig.stub_legs) yBot = Math.min(yBot, Math.min(J.l_hip[1], J.r_hip[1]) - 0.03 * H);   // 발 위에서 끝남
   if (yBot - yTop < 0.1 * H) return null;
   const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < W && data[(y * W + x) * 4 + 3] > 40;
   const deep = (x, y, m) => solid(x - m, y) && solid(x + m, y) && solid(x, y - m) && solid(x, y + m);
@@ -1361,7 +1462,7 @@ export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatReg
     for (let y = top; y <= bot; y++) for (let x = bb[0]; x <= bb[2]; x++) {
       const i = y * W + x;
       if (R.own[i] !== B || (x - xb) * side < 0) continue;
-      if (paint[i] === BRUSH_CODE.eye) continue;
+      if (paint[i] === BRUSH_CODE.eye || paint[i] === BRUSH_CODE.l_leg || paint[i] === BRUSH_CODE.r_leg) continue;
       paint[i] = code; n++; sx += x; sy += y;
       if (y > bot - (bot - top) * 0.25) { hx += x; hy += y; hn++; }
     }

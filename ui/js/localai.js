@@ -50,15 +50,21 @@ export async function enhanceWithLocalAI(base, heur) {
     const ok = names.map(n => kp[n]).filter(k => k && k.score >= MIN_KP).map(k => k.position);
     return ok.length ? avg(ok) : null;
   };
-  // 사람 기준 left/right 대신 화면 x 좌표로 왼쪽(l_)/오른쪽(r_) 결정
-  const pair = (a, b) => (a && b) ? (a[0] <= b[0] ? [a, b] : [b, a]) : [null, null];
+  // 사람 기준 left/right 대신 화면 x 좌표로 왼쪽(l_)/오른쪽(r_) 결정.
+  // 좌우는 어깨(다리는 골반)에서 한 번만 정하고 팔꿈치·손(무릎·발)은 그 사슬을 따라감 → 팔을 교차한 그림에서도 사슬이 안 꼬임
   const ai = {};
-  [ai.l_shoulder, ai.r_shoulder] = pair(get("leftShoulder"), get("rightShoulder"));
-  [ai.l_elbow, ai.r_elbow] = pair(get("leftElbow"), get("rightElbow"));
-  [ai.l_hand, ai.r_hand] = pair(get("leftWrist", "leftIndex"), get("rightWrist", "rightIndex"));
-  [ai.l_hip, ai.r_hip] = pair(get("leftHip"), get("rightHip"));
-  [ai.l_knee, ai.r_knee] = pair(get("leftKnee"), get("rightKnee"));
-  [ai.l_foot, ai.r_foot] = pair(get("leftAnkle", "leftHeel"), get("rightAnkle", "rightHeel"));
+  const chain = (root, mid, end, names) => {
+    const L = names.map(n => get(...n[0])), R = names.map(n => get(...n[1]));
+    const swap = (L[0] && R[0]) ? L[0][0] > R[0][0] : null;
+    [root, mid, end].forEach((k, i) => {
+      const a = L[i], b = R[i];
+      if (!a || !b) { ai["l_" + k] = ai["r_" + k] = null; return; }
+      const sw = swap ?? a[0] > b[0];
+      [ai["l_" + k], ai["r_" + k]] = sw ? [b, a] : [a, b];
+    });
+  };
+  chain("shoulder", "elbow", "hand", [[["leftShoulder"], ["rightShoulder"]], [["leftElbow"], ["rightElbow"]], [["leftWrist", "leftIndex"], ["rightWrist", "rightIndex"]]]);
+  chain("hip", "knee", "foot", [[["leftHip"], ["rightHip"]], [["leftKnee"], ["rightKnee"]], [["leftAnkle", "leftHeel"], ["rightAnkle", "rightHeel"]]]);
   ai.head = get("nose", "leftEye", "rightEye", "leftEar", "rightEar");
   if (ai.l_hip && ai.r_hip) ai.pelvis = [(ai.l_hip[0] + ai.r_hip[0]) / 2, (ai.l_hip[1] + ai.r_hip[1]) / 2 - 4];
   const joints = { ...heur.joints };

@@ -232,6 +232,7 @@ export const SETTINGS_HTML = `
     <div class="maskTools">
       <button class="btn tool" id="penKeep">🖌 살리기</button>
       <button class="btn tool" id="penErase">🧽 지우기</button>
+      <button class="btn tool" id="penSmart" title="대충 둘러싸면 선을 가까운 경계에 맞춰서 지우거나 살려요">✨ 스마트</button>
       <label class="penSize">크기 <input type="range" id="penSize" min="4" max="120" step="2"><b id="penSizeVal"></b></label>
       <div class="grow"></div>
       <div class="zoomBox" title="휠: 확대·축소 / 오른쪽 버튼·Space+드래그: 이동 / 0: 맞춤">
@@ -240,6 +241,7 @@ export const SETTINGS_HTML = `
       <button class="btn ghost" id="penUndo" title="Ctrl+Z">↶ 되돌리기</button>
       <button class="btn ghost" id="penReset">자동 결과로</button>
     </div>
+    <p class="note maskSmartNote" id="maskSmartNote"></p>
     <div class="maskWrap"><canvas id="maskCv"></canvas><div class="maskCursor" id="maskCursor"></div></div>
     <div class="row end">
       <span class="note grow">휠 확대·축소 · 오른쪽 버튼(또는 Space)+드래그 이동 · 0 맞춤 · Ctrl+Z 되돌리기 · [ ] 펜 크기</span>
