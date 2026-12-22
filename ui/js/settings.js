@@ -1,6 +1,7 @@
 // 설정 창
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
+import { saliency, alreadyCut } from "./cutout.js";
 import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink, getBuddies, setBuddies, MAX_BUDDIES } from "./store.js";
 import { openMaskEditor } from "./maskeditor.js";
 import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
@@ -123,11 +124,16 @@ const busy = (on, text = "처리 중…") => { $("busy").classList.toggle("on", 
 const step = (name, st) => { const el = document.querySelector(`[data-step="${name}"]`); el.className = st || ""; };
 const tick = () => new Promise(r => setTimeout(r, 30));   // 화면 갱신할 틈
 
+/** 배경 제거: 로컬 AI로 주인공 위치를 먼저 찾고(실패하면 색 기준만), 가장자리는 색·선으로 정밀하게 */
+async function cutBackground(src) {
+  const guide = alreadyCut(src) ? null : await saliency(src);
+  return E.removeBackground(src, 40, guide);
+}
 /** 원본 캔버스 → 배경 제거·인식까지 (steps 표시는 show=true일 때) */
 async function analyze(orig, show = true) {
   const st = (n, v) => show && step(n, v);
   st("bg", "run"); await tick();
-  return analyzeCleaned(E.removeBackground(E.ensureMinSize(orig)), show);
+  return analyzeCleaned(await cutBackground(E.ensureMinSize(orig)), show);
 }
 /** 배경을 지운 캔버스 → 부위 인식 */
 async function analyzeCleaned(cleaned, show = true) {
@@ -325,7 +331,7 @@ $("btnMask").onclick = async () => {
   let orig = await loadCanvas("editsrc") || await loadSource();
   let note = "";
   if (!orig) { orig = base; note = " (예전에 넣은 캐릭터라 원본이 없어서 지우기 위주로만 고칠 수 있어요)"; }
-  const auto = E.removeBackground(orig);
+  const auto = await cutBackground(orig);
   const cleaned = (await loadCanvas("cleaned")) || auto;
   busy(false);
   const sameSize = cleaned.width === orig.width && cleaned.height === orig.height;

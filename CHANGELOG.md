@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (6)
+
+- Stronger background removal. A small built-in model (U2-Net-p, 4.5 MB, runs offline) first finds where the character is; edges are then fitted to colors and lines as before.
+  - Photos and busy backgrounds are now removed (previously left almost untouched).
+  - Objects in the background that do not touch the character (windows, furniture, text) are removed.
+  - A character with the same color as the background no longer gets erased through gaps in its outline.
+  - Background-colored holes enclosed by the character (between an arm and the body) are removed.
+  - Checkerboard "fake transparency" backgrounds are removed.
+- If the model cannot run, removal falls back to the color-only method.
+
 ## 0.4.x - 2026-12-22 (5)
 
 - No more black wedges or holes when an arm of the same color as the body moves: the body is filled in under such a limb and the limb is attached only at its root joint, so it lifts like a flap.

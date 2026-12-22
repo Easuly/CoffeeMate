@@ -1,0 +1,3 @@
+u2netp.onnx — U^2-Net (small) salient object detection model
+Authors: Xuebin Qin et al. (https://github.com/xuebinqin/U-2-Net), Apache License 2.0
+ONNX file from rembg (https://github.com/danielgatis/rembg), MIT License

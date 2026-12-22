@@ -110,7 +110,76 @@ function borderClusters(cols) {
   return cs.filter(c => c[3] >= cols.length * 0.08);   // 테두리의 8% 이상 차지하는 색만 배경색으로 인정
 }
 
-export function removeBackground(src, tol = 40) {
+/** 정사각 범위 r로 넓히기(dilate) / 깎기(erode) — 가로·세로 두 번 훑어서 빠르게 */
+function boxDilate(B, w, h, r) {
+  const n = w * h, tmp = new Uint8Array(n), out = new Uint8Array(n);
+  for (let y = 0; y < h; y++) { let run = -1e9; for (let x = 0; x < w; x++) { if (B[y * w + x]) run = x; tmp[y * w + x] = x - run <= r ? 1 : 0; } run = 1e9; for (let x = w - 1; x >= 0; x--) { if (B[y * w + x]) run = x; if (run - x <= r) tmp[y * w + x] = 1; } }
+  for (let x = 0; x < w; x++) { let run = -1e9; for (let y = 0; y < h; y++) { if (tmp[y * w + x]) run = y; out[y * w + x] = y - run <= r ? 1 : 0; } run = 1e9; for (let y = h - 1; y >= 0; y--) { if (tmp[y * w + x]) run = y; if (run - y <= r) out[y * w + x] = 1; } }
+  return out;
+}
+function boxErode(B, w, h, r) {
+  const n = w * h, inv = new Uint8Array(n);
+  for (let i = 0; i < n; i++) inv[i] = B[i] ? 0 : 1;
+  const d = boxDilate(inv, w, h, r);
+  for (let i = 0; i < n; i++) d[i] = d[i] ? 0 : 1;
+  return d;
+}
+
+/** 길잡이(G: 주인공일 가능성 0~255)로 확실한 곳을 정하고, 애매한 띠는 "색이 덜 바뀌는 쪽"으로 붙여서 경계를 그림의 선에 맞춤 */
+function guidedCut(d, w, h, G, known = null) {   // known: 이미 배경으로 확정된 곳(색으로 깔끔하게 지워진 부분)
+  const n = w * h, lab = new Uint8Array(n), dist = new Uint32Array(n).fill(0xffffffff);   // lab: 0 모름, 1 캐릭터, 2 배경
+  const NB = 400, buckets = Array.from({ length: NB }, () => []);
+  let pending = 0;
+  // AI가 놓치기 쉬운 귀·꼬리·손발을 위해, 주인공 둘레의 넓은 띠는 "모름"으로 두고 색·선으로 다시 판단
+  const gb = new Uint8Array(n); for (let i = 0; i < n; i++) gb[i] = G[i] >= 128 ? 1 : 0;
+  const band = boxDilate(gb, w, h, Math.round(Math.max(w, h) * 0.1));
+  const hf = new Float32Array(4096), hb = new Float32Array(4096); let nf = 0, nb = 0;   // 확실한 곳의 색 분포
+  const bin = i => ((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4);
+  for (let i = 0; i < n; i++) {
+    if (known && known[i]) lab[i] = 2;
+    else if (G[i] >= 205) { lab[i] = 1; hf[bin(i)]++; nf++; }
+    else if (G[i] <= 38) { hb[bin(i)]++; nb++; if (!band[i]) lab[i] = 2; }
+    else continue;
+    if (lab[i]) dist[i] = 0;
+  }
+  const pen = new Uint8Array(4096 * 2);   // 색이 상대편에 더 흔할수록 그 라벨로 번지기 어렵게
+  for (let k = 0; k < 4096; k++) {
+    const a = hf[k] / Math.max(1, nf), b = hb[k] / Math.max(1, nb), t = a + b;
+    if (t > 0) { pen[k * 2] = Math.round(36 * b / t); pen[k * 2 + 1] = Math.round(36 * a / t); } else pen[k * 2] = pen[k * 2 + 1] = 12;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!lab[i]) continue;
+    if ((x > 0 && !lab[i - 1]) || (x < w - 1 && !lab[i + 1]) || (y > 0 && !lab[i - w]) || (y < h - 1 && !lab[i + w])) { buckets[0].push(i); pending++; }
+  }
+  const step3 = (i, j) => Math.max(Math.abs(d[i * 4] - d[j * 4]), Math.abs(d[i * 4 + 1] - d[j * 4 + 1]), Math.abs(d[i * 4 + 2] - d[j * 4 + 2]));
+  const done = new Uint8Array(n);
+  const relax = (i, j, L, di) => {
+    if (done[j] || dist[j] === 0) return;
+    const nd = di + 1 + Math.max(0, step3(i, j) - 16) + ((L === 1 ? 255 - G[j] : G[j]) >> 4) + pen[bin(j) * 2 + (L === 1 ? 0 : 1)];   // 색 변화 + 길잡이와 어긋나는 정도 + 색 분포
+    if (nd < dist[j]) { dist[j] = nd; lab[j] = L; buckets[nd % NB].push(j); pending++; }
+  };
+  for (let cur = 0; pending > 0; cur++) {
+    const b = buckets[cur % NB];
+    for (let k = 0; k < b.length; k++) {
+      const i = b[k]; pending--;
+      if (done[i] || dist[i] !== cur) continue;
+      done[i] = 1;
+      const x = i % w, y = (i / w) | 0, L = lab[i];
+      if (x > 0) relax(i, i - 1, L, cur); if (x < w - 1) relax(i, i + 1, L, cur);
+      if (y > 0) relax(i, i - w, L, cur); if (y < h - 1) relax(i, i + w, L, cur);
+    }
+    b.length = 0;
+  }
+  const isBg = new Uint8Array(n);
+  for (let i = 0; i < n; i++) isBg[i] = lab[i] === 1 ? 0 : 1;
+  return isBg;
+}
+
+/**
+ * 배경 제거. guide(선택)는 cutout.saliency()가 준 "주인공일 가능성" — 있으면
+ *  · 사진·복잡한 배경도 지우고  · 배경과 같은 색 캐릭터가 선 틈으로 같이 지워지는 걸 막고  · 팔 사이처럼 갇힌 배경도 지움
+ */
+export function removeBackground(src, tol = 40, guide = null) {
   const w = src.width, h = src.height;
   const out = makeCanvas(w, h);
   const g = ctx2d(out);
@@ -133,7 +202,7 @@ export function removeBackground(src, tol = 40) {
       const seed = i => { if (!isBg[i] && !(blocked && blocked[i]) && maxd(i) <= tol) { isBg[i] = 1; q[qt++] = i; } };
       for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
       for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
-      const grow = (i, j) => { if (!isBg[j] && !(blocked && blocked[j]) && step3(i, j) <= 14 && maxd(j) <= tol * 2.2) { isBg[j] = 1; q[qt++] = j; } };
+      const grow = (i, j) => { if (!isBg[j] && !(blocked && blocked[j]) && (maxd(j) <= 12 || (step3(i, j) <= 14 && maxd(j) <= tol * 2.2))) { isBg[j] = 1; q[qt++] = j; } };   // 배경색 그대로면(체크무늬 등) 색이 뚝 바뀌어도 이어감
       while (qh < qt) {
         const i = q[qh++], x = i % w, y = (i / w) | 0;
         if (x > 0) grow(i, i - 1);
@@ -143,11 +212,22 @@ export function removeBackground(src, tol = 40) {
       }
       return isBg;
     };
-    let isBg = fill(null);
+    let isBg = fill(null), guided = false;
+    const G = guide && guide.length === n ? guide : null;
+    let gArea = 0; if (G) for (let i = 0; i < n; i++) if (G[i] >= 128) gArea++;
+    const agree = (bgMask) => {   // 길잡이와 얼마나 겹치는지 (IoU)
+      let inter = 0, uni = 0;
+      for (let i = 0; i < n; i++) { const a = !bgMask[i], b = G[i] >= 128; if (a && b) inter++; if (a || b) uni++; }
+      return uni ? inter / uni : 0;
+    };
+    let plain = true;   // 색만으로 깔끔하게 지워졌는지
     // 그라데이션 배경: 테두리가 많이 남았으면(색 기준으로 못 지움) 색이 '부드럽게 이어지는 곳'만 따라가며 지움
     {
       let left = 0; for (const i of border) if (!isBg[i]) left++;
-      if (left / border.length > 0.3) {
+      let tight = 0; for (const i of border) if (maxd(i) <= 20) tight++;
+      const busy = G && gArea > n * 0.01 && tight / border.length < 0.9;   // 테두리 색이 몇 가지로 안 묶임 = 사진·무늬·그라데이션
+      if (busy || left / border.length > 0.3) {
+        plain = false;
         const g2 = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0, cnt = 0;
         const seed = i => { if (!g2[i]) { g2[i] = 1; q[qt++] = i; } };
         for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
@@ -158,14 +238,63 @@ export function removeBackground(src, tol = 40) {
           if (x > 0) grow(i, i - 1); if (x < w - 1) grow(i, i + 1); if (y > 0) grow(i, i - w); if (y < h - 1) grow(i, i + w);
         }
         const fgFrac = 1 - cnt / n;
-        if (fgFrac > 0.04 && fgFrac < 0.8) isBg = g2;   // 캐릭터가 적당히 남았을 때만 채택
+        if (fgFrac > 0.04 && fgFrac < 0.8 && (!G || agree(g2) > 0.8)) { isBg = g2; plain = true; }   // 캐릭터가 적당히 남았을 때만 채택
+        else if (G) { isBg = guidedCut(d, w, h, G); guided = true; }                                  // 사진·복잡한 배경
+      }
+    }
+    if (G && plain && gArea > n * 0.01) {
+      // ① 배경과 같은 색 캐릭터: 선의 틈으로 안쪽까지 지워졌으면 되살림
+      const k = Math.max(3, Math.round(Math.max(w, h) * 0.012));
+      const gb = new Uint8Array(n); for (let i = 0; i < n; i++) gb[i] = G[i] >= 128 ? 1 : 0;
+      const core = boxErode(gb, w, h, k), leak = new Uint8Array(n);
+      let leakN = 0;
+      for (let i = 0; i < n; i++) if (isBg[i] && core[i] && G[i] >= 180) { leak[i] = 1; leakN++; }
+      if (leakN > gArea * 0.01) {
+        const back = boxDilate(leak, w, h, k + 1);
+        for (let i = 0; i < n; i++) if (back[i] && isBg[i] && gb[i]) isBg[i] = 0;
+      }
+    }
+    if (G && plain && gArea > n * 0.01) {
+      // 캐릭터와 떨어져 있고 길잡이가 배경이라고 하는 덩어리(창문·가구·글자 등)는 지움
+      const comp = new Int32Array(n).fill(-1), q = new Int32Array(n), sums = [], sizes = [];
+      for (let s0 = 0; s0 < n; s0++) {
+        if (isBg[s0] || comp[s0] >= 0) continue;
+        const cid = sums.length; let qh = 0, qt = 0, sum = 0; comp[s0] = cid; q[qt++] = s0;
+        while (qh < qt) {
+          const i = q[qh++], x = i % w, y = (i / w) | 0; sum += G[i];
+          for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+            if (j >= 0 && !isBg[j] && comp[j] < 0) { comp[j] = cid; q[qt++] = j; }
+        }
+        sums.push(sum); sizes.push(qt);
+      }
+      const best = Math.max(...sums);
+      if (best > 0) for (let i = 0; i < n; i++) { const c = comp[i]; if (c >= 0 && sums[c] < best * 0.1 && sums[c] / sizes[c] < 60) isBg[i] = 1; }
+    }
+    if (G && plain && gArea > n * 0.01) {
+      // 액자·테두리가 있는 그림: 색으로는 거의 안 지워졌는데 길잡이는 훨씬 작은 주인공을 가리킴
+      // 또는 캐릭터에 붙어 있는 큰 배경 물건: 길잡이가 멀리서도 배경이라고 하는 부분이 많으면, 이미 지운 곳은 그대로 두고 나머지만 다시 가름
+      let fgN = 0, far = 0; for (let i = 0; i < n; i++) if (!isBg[i]) { fgN++; if (G[i] <= 38) far++; }
+      if ((fgN > gArea * 2.2 && agree(isBg) < 0.45) || far > gArea * 0.25) { isBg = guidedCut(d, w, h, G, isBg); guided = true; plain = false; }
+    }
+    if (G && plain && gArea > n * 0.01) {
+      // ② 팔과 몸 사이처럼 캐릭터에 갇힌 배경색 구멍: 길잡이도 배경이라고 하면 지움
+      const seen = new Uint8Array(n), q = new Int32Array(n), minHole = Math.max(30, n * 0.0003);
+      for (let s0 = 0; s0 < n; s0++) {
+        if (seen[s0] || isBg[s0] || maxd(s0) > 12) continue;
+        let qh = 0, qt = 0, sum = 0; seen[s0] = 1; q[qt++] = s0;
+        while (qh < qt) {
+          const i = q[qh++], x = i % w, y = (i / w) | 0; sum += G[i];
+          for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+            if (j >= 0 && !seen[j] && !isBg[j] && maxd(j) <= 12) { seen[j] = 1; q[qt++] = j; }
+        }
+        if (qt >= minHole && sum / qt < 50) for (let k2 = 0; k2 < qt; k2++) isBg[q[k2]] = 1;
       }
     }
     // 선 그림 판단: 남은 부분이 자기 영역(bbox)에 비해 듬성듬성하면 선으로만 그린 그림
     let x0 = w, y0 = h, x1 = -1, y1 = -1, fg = 0;
     for (let i = 0; i < n; i++) if (!isBg[i]) { fg++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     const boxArea = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
-    if (x1 >= 0 && fg / boxArea < 0.35) {
+    if (!guided && x1 >= 0 && fg / boxArea < 0.35 && !(G && gArea > n * 0.01 && agree(isBg) > 0.8)) {
       // 선을 r만큼 두껍게 한 벽을 세워 틈(최대 2r)을 막고 다시 채움 → 선 안쪽은 캐릭터로 남음
       const r = Math.max(4, Math.round(Math.max(w, h) * 0.025));
       const wall = new Uint8Array(n);
