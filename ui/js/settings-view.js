@@ -201,12 +201,15 @@ export const SETTINGS_HTML = `
       <button class="btn tool" id="penErase">🧽 지우기</button>
       <label class="penSize">크기 <input type="range" id="penSize" min="4" max="120" step="2"><b id="penSizeVal"></b></label>
       <div class="grow"></div>
+      <div class="zoomBox" title="휠: 확대·축소 / 오른쪽 버튼·Space+드래그: 이동 / 0: 맞춤">
+        <button class="btn ghost small" id="maskZoomOut">−</button><b id="maskZoomVal">100%</b><button class="btn ghost small" id="maskZoomIn">+</button><button class="btn ghost small" id="maskZoomFit">맞춤</button>
+      </div>
       <button class="btn ghost" id="penUndo" title="Ctrl+Z">↶ 되돌리기</button>
       <button class="btn ghost" id="penReset">자동 결과로</button>
     </div>
     <div class="maskWrap"><canvas id="maskCv"></canvas><div class="maskCursor" id="maskCursor"></div></div>
     <div class="row end">
-      <span class="note grow">단축키: Ctrl+Z 되돌리기 · [ ] 펜 크기</span>
+      <span class="note grow">휠 확대·축소 · 오른쪽 버튼(또는 Space)+드래그 이동 · 0 맞춤 · Ctrl+Z 되돌리기 · [ ] 펜 크기</span>
       <button class="btn ghost" id="maskCancel">취소</button>
       <button class="btn primary" id="maskApply">적용하고 다시 인식</button>
     </div>

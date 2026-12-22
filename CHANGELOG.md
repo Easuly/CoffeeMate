@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.x - 2026-12-22
+
+- Background editor: zoom with the mouse wheel (around the cursor) or the −/+/fit buttons, pan with right or middle drag or Space+drag, press 0 to fit. The pen stays the same size on screen, so zooming in gives finer strokes.
+
 ## 0.4.x - 2026-12-20
 
 Full review.

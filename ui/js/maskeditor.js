@@ -58,11 +58,47 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
       cursor.className = "maskCursor " + mode;
       cursor.style.display = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom ? "block" : "none";
     }
-    const onDown = e => { undo.push(alpha.slice()); if (undo.length > 25) undo.shift(); drawing = true; last = toImg(e); stamp(...last); cv.setPointerCapture(e.pointerId); };
-    const onMove = e => { moveCursor(e); if (!drawing) return; const p = toImg(e); line(last, p); last = p; };
-    const onUp = () => { drawing = false; };
+    // ── 확대·축소·이동: 휠 = 확대/축소(커서 기준), 오른쪽·가운데 버튼 또는 Space+드래그 = 이동 ──
+    const wrap = cv.parentElement, view = { z: 1, tx: 0, ty: 0 };
+    let pan = null, space = false;
+    const applyView = () => {
+      const w0 = cv.offsetWidth, h0 = cv.offsetHeight;
+      view.z = Math.min(12, Math.max(1, view.z));
+      view.tx = Math.min(0, Math.max(-(view.z - 1) * w0, view.tx)); view.ty = Math.min(0, Math.max(-(view.z - 1) * h0, view.ty));
+      cv.style.transformOrigin = "0 0";
+      cv.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.z})`;
+      cv.style.imageRendering = view.z >= 4 ? "pixelated" : "auto";
+      $("maskZoomVal").textContent = Math.round(view.z * 100) + "%";
+    };
+    const zoomAt = (f, cx, cy) => {   // cx, cy: 화면 좌표 (없으면 보이는 영역 가운데)
+      const r = cv.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+      if (cx === undefined) { cx = wr.left + wr.width / 2; cy = wr.top + wr.height / 2; }
+      const bx = r.left - view.tx, by = r.top - view.ty;        // 변형 전 왼쪽 위
+      const qx = (cx - bx - view.tx) / view.z, qy = (cy - by - view.ty) / view.z;
+      view.z = Math.min(12, Math.max(1, view.z * f));
+      view.tx = cx - bx - view.z * qx; view.ty = cy - by - view.z * qy;
+      applyView();
+    };
+    const onWheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); moveCursor(e); };
+    const onCtx = e => e.preventDefault();
+    const onLeave = () => { cursor.style.display = "none"; };
+    const onKeyUp = e => { if (e.code === "Space") { space = false; cv.style.cursor = "none"; } };
+    wrap.addEventListener("wheel", onWheel, { passive: false }); wrap.addEventListener("contextmenu", onCtx);
+    addEventListener("keyup", onKeyUp);
+    $("maskZoomIn").onclick = () => zoomAt(1.5); $("maskZoomOut").onclick = () => zoomAt(1 / 1.5);
+    $("maskZoomFit").onclick = () => { view.z = 1; view.tx = view.ty = 0; applyView(); };
+    view.z = 1; view.tx = view.ty = 0;
+
+    const onDown = e => {
+      if (e.button === 1 || e.button === 2 || space) { e.preventDefault(); pan = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty }; cv.setPointerCapture(e.pointerId); cursor.style.display = "none"; cv.style.cursor = "grabbing"; return; }
+      if (e.button !== 0) return;
+      undo.push(alpha.slice()); if (undo.length > 25) undo.shift(); drawing = true; last = toImg(e); stamp(...last); cv.setPointerCapture(e.pointerId); };
+    const onMove = e => {
+      if (pan) { view.tx = pan.tx + e.clientX - pan.x; view.ty = pan.ty + e.clientY - pan.y; applyView(); return; }
+      moveCursor(e); if (!drawing) return; const p = toImg(e); line(last, p); last = p; };
+    const onUp = () => { drawing = false; if (pan) { pan = null; cv.style.cursor = space ? "grab" : "none"; } };
     cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove);
-    cv.addEventListener("pointerup", onUp); cv.addEventListener("pointerleave", () => { cursor.style.display = "none"; });
+    cv.addEventListener("pointerup", onUp); cv.addEventListener("pointerleave", onLeave);
 
     const setMode = m => { mode = m; $("penKeep").classList.toggle("on", m === "keep"); $("penErase").classList.toggle("on", m === "erase"); };
     setMode("keep");
@@ -73,6 +109,8 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     $("penUndo").onclick = () => { if (undo.length) { alpha = undo.pop(); renderAll(); } };
     $("penReset").onclick = () => { undo.push(alpha.slice()); alpha = autoAlpha.slice(); renderAll(); };
     const keyHandler = e => {
+      if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); space = true; cv.style.cursor = "grab"; cursor.style.display = "none"; }
+      if (e.key === "0") $("maskZoomFit").click();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); $("penUndo").click(); }
       if (e.key === "[") { size = Math.max(4, size - 4); $("penSize").value = size; $("penSizeVal").textContent = size + "px"; }
       if (e.key === "]") { size = Math.min(120, size + 4); $("penSize").value = size; $("penSizeVal").textContent = size + "px"; }
@@ -82,7 +120,10 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
     const close = result => {
       $("maskModal").hidden = true;
       cv.removeEventListener("pointerdown", onDown); cv.removeEventListener("pointermove", onMove); cv.removeEventListener("pointerup", onUp);
-      removeEventListener("keydown", keyHandler);
+      cv.removeEventListener("pointerleave", onLeave);
+      wrap.removeEventListener("wheel", onWheel); wrap.removeEventListener("contextmenu", onCtx);
+      removeEventListener("keydown", keyHandler); removeEventListener("keyup", onKeyUp);
+      cv.style.transform = ""; cv.style.cursor = ""; cv.style.imageRendering = "";
       resolve(result);
     };
     $("maskCancel").onclick = () => close(null);
@@ -94,5 +135,6 @@ export function openMaskEditor(orig, cleaned, autoCleaned) {
       close(res);
     };
     $("maskModal").hidden = false;
+    applyView();
   });
 }
