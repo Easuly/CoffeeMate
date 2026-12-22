@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-22 (5)
+
+- No more black wedges or holes when an arm of the same color as the body moves: the body is filled in under such a limb and the limb is attached only at its root joint, so it lifts like a flap.
+- One-color characters (fluffy animals): the chin is placed from the eye spacing, attached arms are searched only around the paws (not the feet), and big areas such as an unassigned tail go wholly to the body or the head instead of being split at neck height.
+- Pulling cheeks or the belly and the talking mouth now move mesh points instead of rebuilding the image every frame. This removes the heavy lag on click, double click and cheek pulling.
+- Background editor: the button is now "Apply" and no longer re-runs recognition. Painted parts, eyes and joints are kept and moved to match the edited picture.
+
 ## 0.4.x - 2026-12-22 (4)
 
 - Parts tab tools regrouped: part and zoom on top, brush size, painting options (smart drawing, inside the lines) with a short description each, and undo/repaint buttons.

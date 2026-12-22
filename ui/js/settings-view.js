@@ -244,7 +244,7 @@ export const SETTINGS_HTML = `
     <div class="row end">
       <span class="note grow">휠 확대·축소 · 오른쪽 버튼(또는 Space)+드래그 이동 · 0 맞춤 · Ctrl+Z 되돌리기 · [ ] 펜 크기</span>
       <button class="btn ghost" id="maskCancel">취소</button>
-      <button class="btn primary" id="maskApply">적용하고 다시 인식</button>
+      <button class="btn primary" id="maskApply">적용하기</button>
     </div>
   </div>
 </div>

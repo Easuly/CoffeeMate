@@ -96,7 +96,7 @@ export function buildMesh(seg, parts, J, headR) {
     const rel = PARENT[p]; if (!rel) return;
     const qi = names.indexOf(rel[0]); if (qi < 0) return;
     let jc = null, jr = 0;
-    if (rel[1] === "joint") { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
+    if ((rel[1] === "joint" || seg.softLimbs?.has(p)) && ROOT_JOINT[p]) { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
     for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
       const a = keyId.get((pi * G + gy) * G + gx), b = keyId.get((qi * G + gy) * G + gx);
       if (a === undefined || b === undefined) continue;
@@ -214,6 +214,22 @@ export class Deformer {
     const [a, c, e0] = solve(sxu, syu, su), [b, dd, f0] = solve(sxv, syv, sv);
     // 기준점을 (x,y)로 옮겨둔 것을 되돌림: u = a(X-x) + c(Y-y) + e0
     return [a, b, c, dd, e0 - a * x - c * y, f0 - b * x - dd * y];
+  }
+  /** 그릴 좌표에만 덧붙이는 작은 변형(말하는 입). 계산 상태(Q)는 건드리지 않고 복사본을 돌려줌 */
+  nudge(Q, list) {   // list: [{ pi(부위 번호), ax, ay, R, lin(부위 행렬), off, sq }]
+    const { n, P, owner } = this.m, out = this.scratch || (this.scratch = new Float32Array(n * 2));
+    out.set(Q);
+    for (const e of list) {
+      const R = Math.max(e.R, this.m.step * 2.2);
+      for (let v = 0; v < n; v++) {
+        if (owner[v] !== e.pi) continue;
+        const rx = P[v * 2] - e.ax, ry = P[v * 2 + 1] - e.ay, d = Math.hypot(rx, ry) / R;
+        if (d >= 1) continue;
+        const f = (1 - d * d) ** 2, bx = e.off[0] * f - rx * e.sq * f * 0.32, by = e.off[1] * f - ry * e.sq * f * 0.32;
+        out[v * 2] += e.lin[0] * bx + e.lin[2] * by; out[v * 2 + 1] += e.lin[1] * bx + e.lin[3] * by;
+      }
+    }
+    return out;
   }
   /** 출렁임(관성): 빨리 움직인 만큼 말랑한 곳이 뒤처졌다가 스프링처럼 돌아옴. 그릴 위치를 돌려줌 */
   jiggle(dt, amount = 1, gy = 0) {   // gy: 화면에서 통째로 위아래로 움직인 양(점프)

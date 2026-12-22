@@ -296,6 +296,28 @@ $("btnUseNew").onclick = async () => {
   candidate = null;
 };
 
+/** 그림의 자리(크기·위치)가 바뀌어도 칠한 부위·관절·눈이 같은 곳을 가리키게 옮김. a: 예전 배치, b: 새 배치 */
+function remapRig(old, a, b) {
+  const r = structuredClone(old), W = E.CANVAS;
+  const fx = x => ((x - a.ox) / a.sx + a.bx - b.bx) * b.sx + b.ox, fy = y => ((y - a.oy) / a.sy + a.by - b.by) * b.sy + b.oy;
+  const kx = b.sx / a.sx, ky = b.sy / a.sy, r1 = v => Math.round(v * 10) / 10;
+  for (const j in r.joints) r.joints[j] = [r1(fx(r.joints[j][0])), r1(fy(r.joints[j][1]))];
+  if (r.face) for (const k of ["l", "r"]) { const e = r.face[k]; r.face[k] = [r1(fx(e[0])), r1(fy(e[1])), e[2] * kx, e[3] * ky]; }
+  if (r.face && old.face.l === old.face.r) r.face.r = r.face.l;
+  if (r.mouth) r.mouth = [r1(fx(r.mouth[0])), r1(fy(r.mouth[1])), r.mouth[2] * kx];
+  delete r.face_fixed;
+  const pa = E.decodePaint(old.paint);
+  if (pa) {
+    const out = new Uint8Array(W * W);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {   // 새 자리 → 예전 자리에서 가져옴
+      const ox = Math.round(((x - b.ox) / b.sx + b.bx - a.bx) * a.sx + a.ox), oy = Math.round(((y - b.oy) / b.sy + b.by - a.by) * a.sy + a.oy);
+      if (ox >= 0 && oy >= 0 && ox < W && oy < W) out[y * W + x] = pa[oy * W + ox];
+    }
+    r.paint = E.encodePaint(out);
+  }
+  r.paint_full = false;   // 새로 드러난 곳은 불러올 때 자동으로 채움
+  return r;
+}
 // ── 배경 다듬기 (펜) ──
 $("btnMask").onclick = async () => {
   if (!base) { $("charStatus").textContent = "먼저 캐릭터 이미지를 넣어주세요."; return; }
@@ -309,13 +331,19 @@ $("btnMask").onclick = async () => {
   const sameSize = cleaned.width === orig.width && cleaned.height === orig.height;
   const edited = await openMaskEditor(orig, sameSize ? cleaned : auto, auto);
   if (!edited) return;
-  busy(true, "다듬은 그림으로 다시 인식 중…");
+  busy(true, "다듬은 그림 적용 중…");
   try {
-    const res = await analyzeCleaned(edited, false);
+    let res, kept = false;
+    if (rig && rig.paint_full && sameSize) {
+      // 다시 인식하지 않고 그림만 바꿈: 이미 칠해 둔 부위·눈·관절은 새 그림 자리에 맞춰 옮겨서 그대로 씀
+      res = { base: E.normalize(edited), rig: remapRig(rig, E.normalizeInfo(cleaned), E.normalizeInfo(edited)) };
+      res.rig.cut_off = E.touchesEdge(edited);
+      kept = true;
+    } else res = await analyzeCleaned(edited, false);   // 칠해 둔 게 없는 예전 캐릭터만 새로 인식
     await saveCharacter(res.base, res.rig);
     await saveCanvas("editsrc", orig); await saveCanvas("cleaned", edited);
-    setCharacter(res.base, res.rig);
-    $("charStatus").textContent = "배경을 다듬어서 다시 인식했어요." + note;
+    setCharacter(res.base, res.rig);   // 새로 살린 부분(아직 안 칠해진 곳)만 자동으로 채워짐
+    $("charStatus").textContent = (kept ? "배경 다듬기를 적용했어요. 칠해 둔 부위는 그대로예요." : "배경을 다듬어서 인식했어요.") + note;
   } catch (e) { $("charStatus").textContent = "다시 인식 실패: " + e.message; }
   finally { busy(false); }
 };

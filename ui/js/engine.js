@@ -238,6 +238,14 @@ export function alphaBBox(c, thr = 12) {
 }
 
 /** 투명 여백을 잘라 512 캔버스에 아래-가운데 정렬 */
+/** normalize가 쓰는 배치 값: 원본 좌표 p → 512 좌표 = (p - [bx, by]) * s + [ox, oy] */
+export function normalizeInfo(c, fill = 0.92) {
+  const bb = alphaBBox(c) || [0, 0, c.width, c.height];
+  const w = bb[2] - bb[0], h = bb[3] - bb[1];
+  const s = Math.min(CANVAS * fill / w, CANVAS * fill / h);
+  const nw = Math.max(1, Math.round(w * s)), nh = Math.max(1, Math.round(h * s));
+  return { bx: bb[0], by: bb[1], sx: nw / w, sy: nh / h, ox: Math.round((CANVAS - nw) / 2), oy: CANVAS - nh - Math.round(CANVAS * 0.02) };
+}
 export function normalize(c, fill = 0.92) {
   const bb = alphaBBox(c) || [0, 0, c.width, c.height];
   const w = bb[2] - bb[0], h = bb[3] - bb[1];
@@ -798,6 +806,21 @@ export function segment(base, rig) {
     for (const p of painted) if (LIMB_SEG[p] && !limbs.includes(p)) limbs.push(p);
   }
   // 귀·꼬리: 붙어 있는 곳(머리·몸과 맞닿은 픽셀들의 가운데)을 회전 중심으로
+  // 얼굴·몸통이 아닌 큰 색 면(아직 꼬리로 지정 안 한 꼬리, 망토, 큰 리본 등)은 머리/몸통 중 한쪽으로 통째로:
+  // 목 높이에서 둘로 갈려서 움직일 때 찢어지던 문제. 몸통에 붙은 쪽이 넓으면 몸통, 아니면 많은 쪽
+  if (rig.snap !== false) {
+    const R = regionsOf(base), T0 = PARTS.indexOf("torso"), total = R.regs.reduce((a, r) => a + r.n, 0);
+    const keep = new Set([regionNear(R, J.head[0], J.head[1], 10), regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 10)]);
+    const cnt = new Map();
+    for (let i = 0; i < N; i++) {
+      const id = R.own[i], l = labels[i]; if (id < 0 || keep.has(id) || (l !== 1 && l !== T0)) continue;
+      let c = cnt.get(id); if (!c) cnt.set(id, c = [0, 0]);
+      c[l === 1 ? 0 : 1]++;
+    }
+    const win = new Map();
+    for (const [id, c] of cnt) if (c[0] && c[1] && c[0] + c[1] > 0.015 * total) win.set(id, c[1] >= c[0] * 0.2 ? T0 : 1);
+    if (win.size) for (let i = 0; i < N; i++) { const w = win.get(R.own[i]); if (w !== undefined && (labels[i] === 1 || labels[i] === T0)) labels[i] = w; }
+  }
   // 꼬리·귀는 색 면 단위로 통째로: 면의 절반 넘게 꼬리(귀)면 그 면 전체를 꼬리(귀)로
   // → 칠하다 조금 남긴 곳이나 자동 인식이 잘라먹은 곳 때문에 꼬리가 끊기거나 찢어지지 않게
   if (rig.snap !== false) {
@@ -864,7 +887,40 @@ export function segment(base, rig) {
         if (j >= 0 && j < N && dist[j] < 0 && labels[j] === 1) { dist[j] = dist[i] + 1; masks.torso[j] = 1; q[qt++] = j; }
     }
   }
-  return { labels, masks, radius, H, pivots };
+  // 몸과 같은 색으로 몸 위에 붙어 있는 팔다리(털 동물의 앞발 등):
+  // 그 자리의 몸통을 몸 색으로 메워 두고(under), 팔다리는 뿌리 관절에서만 이어서 덮개처럼 움직임
+  // → 들어 올려도 테두리 선이 검게 늘어나거나 몸에 구멍이 나지 않음
+  const under = new Uint8Array(N), softLimbs = new Set(); let underColor = null;
+  if (rig.stretch !== false && limbs.length && masks.torso) {
+    const R = regionsOf(base), T = PARTS.indexOf("torso"), cnt = new Map();
+    for (let i = 0; i < N; i++) if (labels[i] === T || labels[i] === 1) { const id = R.own[i]; if (id >= 0) cnt.set(id, (cnt.get(id) || 0) + 1); }
+    let tb = -1, tn = 0; for (const [id, n] of cnt) if (n > tn) { tn = n; tb = id; }
+    const chains = [["l_uarm", "l_farm"], ["r_uarm", "r_farm"], ["l_thigh", "l_shin"], ["r_thigh", "r_shin"]];
+    for (const ch of chains) {
+      const li = ch.map(p => PARTS.indexOf(p)); if (!limbs.includes(ch[0])) continue;
+      let total = 0, same = 0, edge = 0, touch = 0;
+      for (let i = 0; i < N; i++) {
+        if (!li.includes(labels[i])) continue;
+        total++; if (R.own[i] === tb) same++;
+        const x = i % W;
+        for (const j of [x > 1 ? i - 2 : -1, x < W - 2 ? i + 2 : -1, i - 2 * W, i + 2 * W]) {
+          const lj = j >= 0 && j < N ? labels[j] : -1;
+          if (li.includes(lj)) continue;
+          edge++; if (lj === T || lj === 1) touch++;
+        }
+      }
+      if (total > 40 && same / total > 0.5 && edge && touch / edge >= 0.3) {
+        for (const p of ch) softLimbs.add(p);
+        for (let i = 0; i < N; i++) if (li.includes(labels[i])) { under[i] = 1; masks.torso[i] = 1; }
+      }
+    }
+    if (softLimbs.size) {
+      const acc = [0, 0, 0]; let n = 0;
+      for (let i = 0; i < N; i += 3) if (R.rid[i] === tb && data[i * 4 + 3] > 200) { acc[0] += data[i * 4]; acc[1] += data[i * 4 + 1]; acc[2] += data[i * 4 + 2]; n++; }
+      underColor = n ? acc.map(v => Math.round(v / n)) : [255, 255, 255];
+    }
+  }
+  return { labels, masks, radius, H, pivots, under, underColor, softLimbs };
 }
 
 export function labelOverlay(base, rig, seg) {
@@ -900,6 +956,9 @@ function buildParts(base, seg) {
       }
       if (!on) continue;
       const s = (gy * W + gx) * 4, t = (y * w + x) * 4;
+      if (p === "torso" && seg.under && seg.under[gy * W + gx] && seg.underColor) {   // 팔다리 밑은 몸 색으로 메움
+        id.data[t] = seg.underColor[0]; id.data[t + 1] = seg.underColor[1]; id.data[t + 2] = seg.underColor[2]; id.data[t + 3] = 255; continue;
+      }
       id.data[t] = data[s]; id.data[t + 1] = data[s + 1]; id.data[t + 2] = data[s + 2]; id.data[t + 3] = data[s + 3];
     }
     g.putImageData(id, 0, 0);
@@ -999,9 +1058,11 @@ export function refineByFace(base, rig, face, R = flatRegions(base)) {
   // 머리와 몸이 같은 색으로 이어진 캐릭터(털 동물 등): 얼굴 면이 발끝까지 내려가므로,
   // 눈 위치로 얼굴 길이를 어림해서 거기까지만 머리로 봄 (보통 눈은 얼굴의 55~60% 높이)
   const bbAll = alphaBBox(base);
-  if (bbAll && reg.y1 > bbAll[3] - 0.12 * (bbAll[3] - bbAll[1]) && bottom > reg.y0 + (my - reg.y0) * 1.8) {
-    bottom = Math.round(reg.y0 + (my - reg.y0) * 1.8);
-    rig.one_color = true;
+  if (bbAll && reg.y1 > bbAll[3] - 0.12 * (bbAll[3] - bbAll[1])) {
+    // 턱 위치: 눈에서 '두 눈 사이 간격의 0.8배'만큼 아래 (입 바로 밑). 발끝까지의 65%를 넘지는 않게
+    const eyeGap = Math.hypot(face.r[0] - face.l[0], face.r[1] - face.l[1]);
+    const chin = Math.round(Math.min(my + Math.max(eyeGap * 0.8, er * 3), my + (bbAll[3] - my) * 0.65));
+    if (bottom > chin) { bottom = chin; rig.one_color = true; }
   }
   const neckWrong = rig.one_color || J.neck[1] < my + er * 2.5 || J.neck[1] < bottom - 0.18 * Fh;
   if (!neckWrong) return false;
@@ -1136,7 +1197,7 @@ export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatReg
   const axis = (J.neck[0] + J.pelvis[0]) / 2;
   // 팔이 있을 만한 높이: 눈(또는 목) 아래 ~ 골반 조금 아래
   const yTop = Math.max(J.neck[1], face ? Math.max(face.l[1], face.r[1]) + 3 * Math.max(face.l[3], face.r[3]) : 0);
-  const yBot = Math.min(bb[3] - 0.06 * H, J.pelvis[1] + 0.22 * H);
+  const yBot = Math.min(bb[3] - 0.16 * H, J.neck[1] + (bb[3] - J.neck[1]) * 0.72);   // 맨 아래(발·다리 선)는 팔이 아님
   if (yBot - yTop < 0.1 * H) return null;
   const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < W && data[(y * W + x) * 4 + 3] > 40;
   const deep = (x, y, m) => solid(x - m, y) && solid(x + m, y) && solid(x, y - m) && solid(x, y + m);
@@ -1166,7 +1227,7 @@ export function inferAttachedArms(base, rig, face, prevPaint = null, R = flatReg
     if (y1 - y0 < 0.05 * H) continue;   // 세로로 뻗은 선이어야 팔
     const xb = xs[Math.floor(xs.length * (side < 0 ? 0.8 : 0.2))];   // 선의 안쪽 끝 → 팔 띠의 경계
     const code = BRUSH_CODE[(side < 0) === lIsLeft ? "l_arm" : "r_arm"];
-    const top = Math.max(Math.round(yTop), y0 - Math.round((y1 - y0) * 0.5)), bot = Math.min(Math.round(yBot), y1 + m);
+    const top = Math.max(Math.round(yTop), y0 - Math.round((y1 - y0) * 0.35)), bot = Math.min(Math.round(yBot), y1 + Math.round(m * 0.6));
     let n = 0, sx = 0, sy = 0, hx = 0, hy = 0, hn = 0;
     for (let y = top; y <= bot; y++) for (let x = bb[0]; x <= bb[2]; x++) {
       const i = y * W + x;
@@ -1782,7 +1843,7 @@ export class Puppet {
         // 짧은 팔다리는 한 마디로: 팔꿈치·무릎을 굽히지 않고 통째로만 살짝 (단순한 캐릭터는 단순하게)
         if (f < 0.55) { d[keys[0]] += d[keys[1]] * 0.5; d[keys[1]] = 0; }
         // 몸 안쪽 선으로 어림한 팔(몸에 붙은 팔)은 살짝만: 크게 벌리면 몸이 치마처럼 퍼짐
-        if (this.rig.soft_arms && keys[0].includes("arm")) { const g = Math.min(1, 0.05 / f); d[keys[0]] *= g; d[keys[1]] *= g; }
+        if (this.rig.soft_arms && keys[0].includes("arm")) { const g = Math.min(1, 0.25 / f); d[keys[0]] *= g; d[keys[1]] *= g; }
       };
       amp(`${side}_shoulder`, `${side}_elbow`, `${side}_hand`, [`${side}_uarm`, `${side}_farm`]);
       amp(`${side}_hip`, `${side}_knee`, `${side}_foot`, [`${side}_thigh`, `${side}_shin`]);
@@ -1961,26 +2022,31 @@ export class Puppet {
     drawBackProps(ctx, prop, info);
     ctx.imageSmoothingQuality = "high";
     this.lastFrame = { V, M, dpr };
+    // 볼·배 당기기: 그물 방식이면 그물 점만 옮김(가벼움). 조각 방식일 때만 그림을 비틀어 다시 만듦
+    const mesh = this.getMesh();
+    const live = this.effects.filter(e => Math.abs(e.off[0]) + Math.abs(e.off[1]) + Math.abs(e.sq) * e.R > 0.3);
     const tex = {};
     for (const p of DRAW_ORDER) {
       const P = this.parts[p]; if (!P) continue;
-      const effs = this.effects.filter(e => e.part === p && (Math.abs(e.off[0]) + Math.abs(e.off[1]) + Math.abs(e.sq) * e.R > 0.3));
-      if (p === "head" && this.mouth && now < (this.talkUntil || 0)) {   // 말하는 입
-        const [ax, ay, r] = this.mouth, o = Math.abs(Math.sin(t * 13)) * Math.min(1, (this.talkUntil - now) / 250);
-        effs.push({ part: "head", ax, ay: ay + r * 0.2, R: r * 1.7, off: [0, r * 0.45 * o], sq: -0.9 * o });
-      }
+      const effs = mesh ? [] : live.filter(e => e.part === p);
       if (effs.length) { const wp = warpPart(this.warpCache[p] || (this.warpCache[p] = {}), P, effs); tex[p] = { canvas: wp.canvas, x0: P.x0 - wp.pad, y0: P.y0 - wp.pad, dynamic: true }; }
       else tex[p] = { canvas: P.canvas, x0: P.x0, y0: P.y0 };
     }
     // 그물 변형(늘어나는 방식)으로 그리기, 안 되면 조각 방식으로
-    const mesh = this.getMesh();
     let drawn = false;
     if (mesh) {
       if (!this.deformer) this.deformer = new Deformer(mesh);
       const Q0 = this.deformer.solve(M, this.iters || 3);
       const Q = this.rig.jiggle === false ? Q0 : this.deformer.jiggle(this.dt || 1 / 30, motion ? 1 : 0.6, -(lift - (this.prevLift ?? lift))); this.prevLift = lift;
+      // 볼·배 당기기와 말하는 입: 그 둘레 그물 점만 살짝 옮김 (그림을 다시 만들지 않아서 가벼움)
+      const nud = live.map(e => ({ pi: mesh.names.indexOf(e.part), ax: e.ax, ay: e.ay, R: e.R, lin: M[e.part], off: e.off, sq: e.sq }));
+      if (this.mouth && now < (this.talkUntil || 0)) {
+        const [ax, ay, r] = this.mouth, o = Math.abs(Math.sin(t * 13)) * Math.min(1, (this.talkUntil - now) / 250);
+        nud.push({ pi: mesh.names.indexOf("head"), ax, ay: ay + r * 0.2, R: r * 1.8, lin: M.head, off: [0, r * 0.5 * o], sq: -0.9 * o });
+      }
+      const Qd = nud.length ? this.deformer.nudge(Q, nud) : Q;
       const hasLids = !!this.face && this.rig.blink !== false;
-      drawn = renderMesh(ctx, mesh, Q, V, DRAW_ORDER, tex, (p, go) => {
+      drawn = renderMesh(ctx, mesh, Qd, V, DRAW_ORDER, tex, (p, go) => {
         if (p !== "head" || !hasLids) return false;
         if (go) this.drawLids(ctx, V, now, t, motion, (ex, ey, r) => this.deformer.localAffine(ex, ey, r) || M.head);
         return true;
