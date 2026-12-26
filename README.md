@@ -21,7 +21,7 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 
 - **Any character**: drop in one image. CoffeeMate finds the head, body, arms and legs and animates that character with its own joints.
 - **Quiet motion**: typing, sipping coffee, stretching, dozing off, and a little jump when the day is done. It stays in one place.
-- **Local AI**: joint detection runs on your PC. Nothing is uploaded.
+- **Local AI**: joint detection runs on your PC. Your picture is only sent out if you add your own API key and use the optional online AI.
 - **No installer**: a single `.exe` that updates itself.
 
 **[Download the latest CoffeeMate.exe](https://github.com/Easuly/CoffeeMate/releases/latest)**
@@ -174,5 +174,10 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 - Windows 10 / 11용입니다.
 - 정면으로 서 있는 그림일수록 잘 인식합니다.
 - 설정과 캐릭터는 `%LOCALAPPDATA%\com.easuly.deskmate\`에 저장됩니다.
+
+## 약관과 개인정보
+
+- [개인정보처리방침 (Privacy Policy)](PRIVACY.md)
+- [이용약관 (Terms of Use)](TERMS.md)
 
 <sub>Built with Tauri. Joint detection: Human (MIT) with Google BlazePose models (Apache-2.0).</sub>
