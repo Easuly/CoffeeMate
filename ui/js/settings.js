@@ -125,8 +125,10 @@ const step = (name, st) => { const el = document.querySelector(`[data-step="${na
 const tick = () => new Promise(r => setTimeout(r, 30));   // 화면 갱신할 틈
 
 /** 배경 제거: 로컬 AI로 주인공 위치를 먼저 찾고(실패하면 색 기준만), 가장자리는 색·선으로 정밀하게 */
+let cutHow = "";   // 마지막 배경 제거가 어떤 방식으로 됐는지 (상태 줄에 보여줌 — AI가 조용히 꺼져 있어도 알 수 있게)
 async function cutBackground(src, both = false) {
-  const guide = alreadyCut(src) ? null : await saliency(src);
+  const cut = alreadyCut(src), guide = cut ? null : await saliency(src);
+  cutHow = cut ? "배경: 이미 투명한 그림" : guide ? "배경: AI로 주인공을 찾아 지움" : "배경: 색 기준으로만 지움 (주인공 찾기 AI가 실행되지 않았어요)";
   const shown = E.removeBackground(src, 40, guide);
   // both: 인식 전용 판(윤곽을 1px 깎고 작은 조각을 뺀 예전 방식)도 같이 돌려줌
   return both ? { shown, recog: E.removeBackground(src, 40, guide, { legacy: true }) } : shown;
@@ -144,7 +146,8 @@ async function analyzeCleaned(cleaned, show = true, recog = null) {
   const cutOff = E.touchesEdge(cleaned);
   // 화면에 쓰는 그림(shown)은 가는 선을 지키려고 깎지 않음. 인식은 예전처럼 윤곽을 1px 깎은 사본(b)으로 함:
   // 팔과 몸 사이의 좁은 틈이 또렷해야 부위가 제대로 갈리기 때문 (좌표 차이는 1px 이내)
-  const shown = E.normalize(cleaned), b = E.normalizeLike(recog || E.erodeAlpha(cleaned), cleaned);
+  // (두 그림은 차지하는 상자가 조금 달라 정규화 좌표도 다르므로, 인식이 끝나면 결과를 화면용 그림의 좌표로 옮김)
+  const recogSrc = recog || E.erodeAlpha(cleaned), shown = E.normalize(cleaned), b = E.normalize(recogSrc);
   st("bg", "ok"); st("sil", "run"); await tick();
   const heur = E.autoDetect(b);
   st("sil", "ok"); st("ai", "run"); await tick();
@@ -165,7 +168,6 @@ async function analyzeCleaned(cleaned, show = true, recog = null) {
     result.rig.face = again;
     if (Math.hypot(again.l[0] - before.l[0], again.l[1] - before.l[1]) + Math.hypot(again.r[0] - before.r[0], again.r[1] - before.r[1]) < 6) break;
   }
-  if (result.rig.face) E.keepMouthInHead(b, result.rig);
   E.dropFaceArms(result.rig);
   // 자동 인식이 '얼굴만'이라고 해도 몸의 흔적(높은 눈, 두 발)이 있으면 몸이 있는 캐릭터
   if (result.rig.head_only && E.hasBodySigns(b, result.rig.face)) { result.rig.head_only = false; }
@@ -185,6 +187,8 @@ async function analyzeCleaned(cleaned, show = true, recog = null) {
     }
   }
   result.rig.side = E.looksSideways(b, result.rig.face, regions);
+  const ia = E.normalizeInfo(recogSrc), ib = E.normalizeInfo(cleaned);
+  if (JSON.stringify(ia) !== JSON.stringify(ib)) { const full = result.rig.paint_full; result.rig = remapRig(result.rig, ia, ib); if (!result.rig.paint) result.rig.paint_full = full; }
   return { base: shown, rig: result.rig, used: result.used, cleaned };
 }
 
@@ -207,7 +211,7 @@ async function importImage(file) {
     setCharacter(res.base, res.rig);
     showRigHint();
     const parts = ["머리", "몸통", res.rig.has_arms && "팔", res.rig.has_legs && "다리"].filter(Boolean).join(" · ");
-    $("charStatus").textContent = `인식 완료: ${parts}` + (res.used ? ` (로컬 AI가 관절 ${res.used}곳을 잡았어요)` : " (실루엣·색 분석으로 찾았어요)") + " — 어긋나면 '부위 인식'에서 고쳐주세요.";
+    $("charStatus").textContent = `인식 완료: ${parts}` + (res.used ? ` (로컬 AI가 관절 ${res.used}곳을 잡았어요)` : " (실루엣·색 분석으로 찾았어요)") + " — 어긋나면 '부위 인식'에서 고쳐주세요." + (cutHow ? ` · ${cutHow}` : "");
   } catch (e) {
     $("charStatus").textContent = "처리 실패: " + e.message;
   } finally {

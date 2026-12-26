@@ -142,6 +142,11 @@ export function buildMesh(seg, parts, J, headR) {
     } else {   // 귀·꼬리: 뿌리에서 먼 쪽 절반
       const pv = seg.pivots?.[p];
       if (pv) { let far = 0; for (let u = 0; u < n; u++) if (owner[u] === pi) far = Math.max(far, Math.hypot(P[u * 2] - pv[0], P[u * 2 + 1] - pv[1])); ok = Math.hypot(x - pv[0], y - pv[1]) >= far * 0.5; }
+      // 다른 부위와 맞닿은 곳 가까이는 손잡이에서 뺌: 꼬리가 머리 옆에 길게 붙어 있을 때 꼬리를 흔들면 볼까지 통째로 끌려가던 것을
+      // 이음새 둘레가 완만하게 늘어나며 받아 주게 함
+      if (ok && p === "tail") {
+        outer: for (const u of adj[v]) { if (owner[u] !== pi) { ok = false; break; } for (const w of adj[u]) if (owner[w] !== pi) { ok = false; break outer; } }
+      }
       else ok = true;
     }
     if (ok) { handle[v] = pi; cnt[pi]++; }

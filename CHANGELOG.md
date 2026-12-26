@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.x - 2026-12-26
+
+- Fixed a recognition regression from 0.4.31: recognition ran on an image resampled into the display image's frame, and that tiny resampling difference made eye detection pick eyelid lines on some characters (wrong neck, missing paws). Recognition now runs in its own frame as before and the result is mapped onto the display image.
+- Removed the "keep the mouth in the head" neck adjustment (it hid the problem above and pushed the arm search below real paws).
+- Blob characters (no arms, inferred arms or very short arms) now express poses with the whole body: tilt, stretch, squash and hops for idle, computer, coffee, stretch, sleepy, celebrate, wave, think and dance.
+- Tail: points next to other parts are no longer dragged rigidly, so wagging stretches the seam gently instead of pulling the cheek.
+- The status line after loading a picture says how the background was removed (AI, color only, or already transparent), so a silently disabled model is visible.
+- Recognition score: added a paw check for the fluffy test character.
+
 ## 0.4.x - 2026-12-22 (11)
 
 - The tail no longer comes apart from the character. It was stitched only to the torso, so a tail that also sits next to the head (or an arm or leg) opened a gap there when it wagged or the head moved. It is now stitched to every part it touches and stretches instead.

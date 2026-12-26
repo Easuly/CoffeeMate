@@ -2173,6 +2173,10 @@ export class Puppet {
     this.parts = buildParts(base, this.seg);
     const bb = alphaBBox(base);
     this.Hc = bb ? bb[3] - bb[1] : 400;
+    {   // 뭉치형인지: 팔이 없거나, 어림으로 찾은 팔이거나, 양팔이 몸 높이의 18%보다 짧음
+      const J = rig.joints, len = sd => Math.hypot(J[sd + "_elbow"][0] - J[sd + "_shoulder"][0], J[sd + "_elbow"][1] - J[sd + "_shoulder"][1]) + Math.hypot(J[sd + "_hand"][0] - J[sd + "_elbow"][0], J[sd + "_hand"][1] - J[sd + "_elbow"][1]);
+      this.blob = rig.has_arms === false || !!rig.soft_arms || Math.max(len("l"), len("r")) < 0.18 * this.Hc;
+    }
     const J = rig.joints;
     this.headR = Math.max(18, Math.hypot(J.head[0] - J.neck[0], J.head[1] - J.neck[1]));
     this.shSpan = Math.abs(J.r_shoulder[0] - J.l_shoulder[0]) || 0.3 * this.Hc;
@@ -2379,6 +2383,21 @@ export class Puppet {
         break;
       }
     }
+    // 뭉치형(팔이 없거나 아주 짧은 캐릭터): 팔다리로는 포즈가 거의 안 보이므로 몸 전체의 기울기·늘어남·통통 튐으로 표현
+    if (this.blob) {
+      const s = Math.sin, P2 = Math.PI * 2;
+      switch (this.pose) {
+        case "idle": extra.sq = 0.012 * s(t * P2 / 3.2); break;
+        case "computer": o.torso += 2.5; extra.sq = (s(t * 0.8) > -0.4 ? 0.008 : 0) * s(t * 15); break;
+        case "coffee": o.torso -= 5 * (extra.sip || 0); break;
+        case "stretch": extra.sq = 0.075 + 0.025 * s(t * 1.1); o.torso += 2 * s(t * 1.1); break;
+        case "sleepy": extra.sq = -0.045 - 0.02 * s(t * P2 / 5); break;
+        case "celebrate": { const h = Math.abs(s(t * 5)); o.lift += 0.055 * h; o.torso += 4 * s(t * 5); break; }
+        case "wave": o.torso += 6 * s(t * 3.5); extra.sq = 0.025 * s(t * 7); break;
+        case "think": o.torso += 5 + 1.5 * s(t * 0.6); o.head += 3; break;
+        case "dance": o.torso += 4 * s(t * 4.2); extra.sq = 0.04 * s(t * 8.4); break;
+      }
+    }
     return { d: o, breath, extra };
   }
 
@@ -2408,7 +2427,7 @@ export class Puppet {
     const lift = d.lift * this.Hc;
     let V = [k * dpr, 0, 0, k * dpr, k0 * dpr * (VIEW / 2 - f * L.cx), k0 * dpr * (groundY - f * (L.bottom + lift))];
     // 늘이기·누르기 (발 쪽을 기준으로, 부피는 유지)
-    const sq = Math.max(-0.12, Math.min(0.14, R.squash.a));
+    const sq = Math.max(-0.12, Math.min(0.14, R.squash.a + (extra.sq || 0)));
     if (Math.abs(sq) > 0.002) { const sy = 1 + sq, sx = 1 / Math.sqrt(sy), ax = L.cx, ay = L.bottom; V = mul(V, [sx, 0, 0, sy, ax - sx * ax, ay - sy * ay]); }
     const toView = p => [k0 * (VIEW / 2 + f * (p[0] - L.cx)), k0 * (groundY + f * (p[1] - L.bottom - lift))];
     const Jw = {};
