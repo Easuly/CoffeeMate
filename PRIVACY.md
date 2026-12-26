@@ -78,7 +78,7 @@ PC에 저장된 정보는 이용자가 지울 때까지 남습니다. 실행 파
 
 ## 7. 문의
 
-개인정보 관련 문의는 앱 개발자(Easuly)가 담당하며, [GitHub Issues](https://github.com/Easuly/CoffeeMate/issues)에서 받습니다. Issues는 누구나 볼 수 있으니 개인정보, API 키, 공개하고 싶지 않은 그림은 올리지 마세요. 올린 글은 GitHub에 공개되며 작성자가 수정하거나 개발자에게 삭제를 요청할 수 있습니다.
+개인정보 관련 문의는 앱 개발자(Easuly)가 담당하며, [GitHub Issues 문의 양식](https://github.com/Easuly/CoffeeMate/issues/new/choose)에서 받습니다. Issues는 누구나 볼 수 있으니 개인정보, API 키, 공개하고 싶지 않은 그림은 올리지 마세요. 올린 글은 GitHub에 공개되며 작성자가 수정하거나 개발자에게 삭제를 요청할 수 있습니다.
 
 ## 8. 방침 변경
 

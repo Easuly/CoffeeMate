@@ -1,0 +1,25 @@
+name: 오류 신고 (Bug report)
+description: 앱이 이상하게 동작할 때
+title: "[오류] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이 글은 **누구나 볼 수 있습니다.** API 키나 공개하고 싶지 않은 그림은 올리지 마세요. `.coffeemate` 파일에는 원본 그림이 들어 있을 수 있습니다.
+        This issue is public. Please do not post personal data or API keys.
+  - type: input
+    id: version
+    attributes:
+      label: 앱 버전
+      description: 설정 창에 표시됩니다.
+      placeholder: v0.4.35
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 어떤 문제가 있었나요?
+      description: 무엇을 했을 때 어떻게 됐는지 적어 주세요. 화면 캡처를 붙여도 됩니다.
+    validations:
+      required: true

@@ -59,4 +59,4 @@ GitHub, OpenRouter, Microsoft 등 외부 서비스의 장애나 변경은 개발
 
 이 약관에는 대한민국 법을 적용합니다. 이용자가 거주하는 나라의 소비자 보호법이 보장하는 권리는 제한하지 않습니다.
 
-문의는 [GitHub Issues](https://github.com/Easuly/CoffeeMate/issues)로 보내 주세요. Issues는 공개되므로 개인정보나 API 키는 적지 마세요.
+문의는 [GitHub Issues 문의 양식](https://github.com/Easuly/CoffeeMate/issues/new/choose)으로 보내 주세요. Issues는 공개되므로 개인정보나 API 키는 적지 마세요.

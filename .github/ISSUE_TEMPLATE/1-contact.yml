@@ -1,0 +1,28 @@
+name: 문의 · 개인정보 · 약관 (Contact)
+description: 사용법, 개인정보처리방침, 이용약관, 저작권에 관한 문의
+title: "[문의] "
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이 글은 **누구나 볼 수 있습니다.** 이름, 연락처, API 키, 공개하고 싶지 않은 그림은 올리지 마세요.
+        This issue is public. Please do not post personal data or API keys.
+  - type: dropdown
+    id: topic
+    attributes:
+      label: 문의 종류
+      options:
+        - 사용법
+        - 기능 제안
+        - 개인정보처리방침
+        - 이용약관 · 저작권
+        - 기타
+    validations:
+      required: true
+  - type: textarea
+    id: body
+    attributes:
+      label: 내용
+    validations:
+      required: true
