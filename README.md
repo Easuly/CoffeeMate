@@ -177,8 +177,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 ## 약관과 개인정보
 
-- [개인정보처리방침 (Privacy Policy)](PRIVACY.md)
-- [이용약관 (Terms of Use)](TERMS.md)
+- [Privacy Policy (개인정보처리방침)](PRIVACY.md)
+- [Terms of Use (이용약관)](TERMS.md)
 - [문의 · 오류 신고 (Contact)](https://github.com/Easuly/CoffeeMate/issues/new/choose)
 
 <sub>Built with Tauri. Joint detection: Human (MIT) with Google BlazePose models (Apache-2.0).</sub>

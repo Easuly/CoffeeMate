@@ -1,62 +1,60 @@
-# CoffeeMate 이용약관
+# CoffeeMate Terms of Use
 
-시행일: 2026년 12월 27일
+Effective date: December 27, 2026
 
-> **In short (English):** CoffeeMate is free to use, at home or at work. You are responsible for the pictures you use and share. The app updates itself and is provided as is, to the extent the law allows. The Korean text below is the authoritative version.
+## 1. About these terms
 
-## 1. 적용
+These terms apply to your use of CoffeeMate for Windows (the "app"), distributed at [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate) by the operator of the GitHub account [Easuly](https://github.com/Easuly) (the "developer"). If you do not agree to these terms, please do not use the app and delete it.
 
-이 약관은 GitHub 계정 [Easuly](https://github.com/Easuly)의 운영자(이하 "개발자")가 [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate)에서 배포하는 Windows용 CoffeeMate(이하 "앱")의 이용 조건입니다. 약관에 동의하지 않으면 앱을 사용하지 말고 삭제해 주세요.
+## 2. Using the app
 
-## 2. 이용 범위
+- The app is free for personal use and for use at work. On a company PC, please check your company's software rules first.
+- Please download the app from the official [releases page](https://github.com/Easuly/CoffeeMate/releases). The developer cannot vouch for files obtained elsewhere.
+- The developer holds the rights to the app's code and logo. The code is publicly visible, but it is not offered under an open source license. You need the developer's permission to distribute modified versions or sell the app, except where the law or GitHub's terms allow it.
+- Third-party components included in the app are covered by their own licenses. These terms do not limit the rights those licenses give you.
 
-- 앱은 무료이며, 개인용으로도 회사에서도 쓸 수 있습니다. 회사 PC에서는 회사의 프로그램 설치 규정을 먼저 확인해 주세요.
-- 앱은 공식 [릴리스 페이지](https://github.com/Easuly/CoffeeMate/releases)에서 받아 주세요. 다른 곳에서 받은 파일은 개발자가 확인할 수 없습니다.
-- 앱의 코드와 로고에 대한 권리는 개발자에게 있습니다. 코드가 공개되어 있어도 오픈소스 라이선스를 부여한 것은 아닙니다. 법이나 GitHub 약관이 허용하는 범위를 넘어 수정본을 배포하거나 앱을 판매하려면 개발자의 허락이 필요합니다.
-- 앱에 포함된 외부 구성 요소에는 각각의 라이선스가 적용되며, 이 약관은 그 라이선스가 주는 권리를 제한하지 않습니다.
+## 3. Your pictures
 
-## 3. 이용자가 넣는 그림
+- Rights to pictures and characters stay with their owners. The developer gains no rights to your pictures.
+- Please use pictures you made or have permission to use. When you share character files, do not infringe other people's rights, such as copyright or rights to their likeness.
+- An exported `.coffeemate` file can contain the original picture, so check it before sharing.
 
-- 그림과 캐릭터에 대한 권리는 원래 권리자에게 있습니다. 개발자는 이용자의 그림에 대해 어떤 권리도 갖지 않습니다.
-- 직접 만들었거나 사용 허락을 받은 그림을 사용해 주세요. 캐릭터 파일을 공유할 때는 저작권, 초상권 등 다른 사람의 권리를 침해하지 않아야 합니다.
-- 내보낸 `.coffeemate` 파일에는 원본 그림이 들어갈 수 있으니 공유하기 전에 확인해 주세요.
+## 4. What you must not do
 
-## 4. 금지 행위
+- Distribute the app with malicious code added, or pass off another version as the official one
+- Use the app to break the law or infringe other people's rights
 
-- 악성 코드를 넣거나 공식 배포본인 것처럼 속여 앱을 배포하는 행위
-- 앱을 이용해 법을 어기거나 다른 사람의 권리를 침해하는 행위
+## 5. Automatic updates
 
-## 5. 자동 업데이트
+The app checks for new versions while it is running. When there is one, the app downloads it, replaces itself and restarts without asking first. There is currently no setting to turn off automatic updates. Updates may add, change or remove features.
 
-앱은 켜져 있는 동안 새 버전을 확인하며, 새 버전이 있으면 별도 확인 없이 내려받아 교체하고 다시 시작합니다. 현재 자동 업데이트를 끄는 설정은 없습니다. 업데이트로 기능이 추가되거나 바뀌거나 없어질 수 있습니다.
+## 6. Online AI and other services
 
-## 6. 온라인 AI와 외부 서비스
+Online AI is optional and works through your own OpenRouter account and API key.
 
-온라인 AI는 선택 기능이며, 이용자 본인의 OpenRouter 계정과 API 키로 동작합니다.
+- Usage fees are charged to your OpenRouter account. You are responsible for managing that account and key.
+- The [OpenRouter Terms of Service](https://openrouter.ai/terms) and the policies of the AI model you select also apply.
+- AI results may be inaccurate or resemble other works. Check them yourself before publishing them or using them commercially.
 
-- 사용 요금은 이용자의 OpenRouter 계정에 청구되며, 그 계정과 키는 이용자가 관리합니다.
-- [OpenRouter 이용약관](https://openrouter.ai/terms)과 선택한 AI 모델의 정책이 함께 적용됩니다.
-- AI가 만든 결과는 정확하지 않거나 다른 작품과 비슷할 수 있습니다. 공개하거나 상업적으로 쓰기 전에 직접 확인해 주세요.
+The developer does not control outages or changes in outside services such as GitHub, OpenRouter and Microsoft.
 
-GitHub, OpenRouter, Microsoft 등 외부 서비스의 장애나 변경은 개발자가 통제할 수 없습니다.
+## 7. Warranty and liability
 
-## 7. 보증과 책임
+- The app is provided free of charge and "as is". The developer does not guarantee that it will always run without errors or recognize characters correctly.
+- The countdown and reminders are for reference only. They may not appear if your PC is off or asleep, or if an error occurs. Use another reminder as well for anything important.
+- Please export and back up characters that matter to you.
+- To the extent the law allows, the developer is not liable for damage arising from use of the app. This does not exclude liability that cannot be limited by law, such as liability for damage caused by the developer's intent or gross negligence.
 
-- 앱은 무료로 "있는 그대로" 제공됩니다. 개발자는 앱이 항상 오류 없이 동작하거나 캐릭터를 정확히 인식한다고 보증하지 않습니다.
-- 퇴근 시간과 알림은 참고용입니다. PC가 꺼지거나 절전 상태이거나 오류가 나면 표시되지 않을 수 있으니, 중요한 일정에는 다른 알림을 함께 사용해 주세요.
-- 중요한 캐릭터는 파일로 내보내 따로 보관해 주세요.
-- 개발자는 법이 허용하는 범위에서 앱 사용으로 생긴 손해에 책임을 지지 않습니다. 다만 개발자의 고의나 중대한 과실로 생긴 손해처럼 법에 따라 제한할 수 없는 책임은 제외하지 않습니다.
+## 8. Ending use and distribution
 
-## 8. 이용 종료와 배포 중단
+You can stop using the app at any time by deleting it. The [Privacy Policy](PRIVACY.md#5-retention-and-deletion) explains how to delete your stored information as well. The developer may stop distributing or updating the app.
 
-이용자는 언제든 앱을 삭제해 이용을 끝낼 수 있습니다. 저장된 정보까지 지우는 방법은 [개인정보처리방침](PRIVACY.md#5-보관-기간과-삭제)에 있습니다. 개발자는 앱의 배포나 업데이트를 중단할 수 있습니다.
+## 9. Changes to these terms
 
-## 9. 약관 변경
+If these terms change, this document and its effective date will be updated. Changes that are significant or unfavorable to users will be announced in the repository before they take effect. Earlier versions are available in the [change history](https://github.com/Easuly/CoffeeMate/commits/main/TERMS.md).
 
-약관이 바뀌면 이 문서를 고치고 시행일을 갱신합니다. 이용자에게 불리하거나 중요한 변경은 시행 전에 저장소에서 알립니다. 이전 내용은 [변경 기록](https://github.com/Easuly/CoffeeMate/commits/main/TERMS.md)에서 볼 수 있습니다.
+## 10. Governing law and contact
 
-## 10. 준거법과 문의
+These terms are governed by the laws of the Republic of Korea. They do not limit rights guaranteed by the consumer protection laws of the country where you live.
 
-이 약관에는 대한민국 법을 적용합니다. 이용자가 거주하는 나라의 소비자 보호법이 보장하는 권리는 제한하지 않습니다.
-
-문의는 [GitHub Issues 문의 양식](https://github.com/Easuly/CoffeeMate/issues/new/choose)으로 보내 주세요. Issues는 공개되므로 개인정보나 API 키는 적지 마세요.
+Please send questions through the [contact form on GitHub Issues](https://github.com/Easuly/CoffeeMate/issues/new/choose). Issues are public, so do not include personal information or API keys.
