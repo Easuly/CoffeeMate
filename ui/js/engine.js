@@ -1042,7 +1042,10 @@ export function segment(base, rig) {
   // 귀·꼬리: 붙어 있는 곳(머리·몸과 맞닿은 픽셀들의 가운데)을 회전 중심으로
   // 얼굴·몸통이 아닌 큰 색 면(아직 꼬리로 지정 안 한 꼬리, 망토, 큰 리본 등)은 머리/몸통 중 한쪽으로 통째로:
   // 목 높이에서 둘로 갈려서 움직일 때 찢어지던 문제. 몸통에 붙은 쪽이 넓으면 몸통, 아니면 많은 쪽
-  if (rig.snap !== false) {
+  // (편집기에서 한 번이라도 칠한 캐릭터는 rig.paint_exact: 이 보정들을 이미 칠하기에 반영해 뒀으므로, 여기서 다시 하면
+  //  꼬리·귀 면 위에 칠한 다른 부위가 도로 꼬리·귀로 바뀌어 버림 → 칠한 그대로 씀)
+  const tidy = rig.snap !== false && !(rig.paint_exact && paint);
+  if (tidy) {
     const R = regionsOf(base), T0 = PARTS.indexOf("torso"), total = R.regs.reduce((a, r) => a + r.n, 0);
     const keep = new Set([regionNear(R, J.head[0], J.head[1], 10), regionNear(R, J.neck[0] + (J.pelvis[0] - J.neck[0]) * 0.6, J.neck[1] + (J.pelvis[1] - J.neck[1]) * 0.6, 10)]);
     const cnt = new Map();
@@ -1057,7 +1060,7 @@ export function segment(base, rig) {
   }
   // 꼬리·귀는 색 면 단위로 통째로: 면의 절반 넘게 꼬리(귀)면 그 면 전체를 꼬리(귀)로
   // → 칠하다 조금 남긴 곳이나 자동 인식이 잘라먹은 곳 때문에 꼬리가 끊기거나 찢어지지 않게
-  if (rig.snap !== false) {
+  if (tidy) {
     const R = regionsOf(base), cnt = new Map(), tot = new Map();
     const EX = [PARTS.indexOf("tail"), PARTS.indexOf("l_ear"), PARTS.indexOf("r_ear")];
     for (let i = 0; i < N; i++) {
@@ -1070,6 +1073,37 @@ export function segment(base, rig) {
     const win = new Map();
     for (const [id, c] of cnt) { const k = c.indexOf(Math.max(...c)); if (tot.get(id) >= 30 && c[k] / tot.get(id) > 0.4) win.set(id, EX[k]); }
     if (win.size) for (let i = 0; i < N; i++) { const l = win.get(R.own[i]); if (l !== undefined && labels[i] >= 0) labels[i] = l; }
+  }
+
+  // 팔다리 테두리에 몸통이 실처럼(4px 이하) 남은 곳은 그 팔다리로: 인식은 윤곽을 1px 깎은 그림으로 하므로
+  // 맨 바깥 줄이 몸통에 남기 쉽고, 팔다리가 움직이면 그 줄만 제자리에 남아 깨진 선처럼 보임
+  if (limbs.length) {
+    const TI = PARTS.indexOf("torso"), T = new Uint8Array(N);
+    for (let i = 0; i < N; i++) T[i] = labels[i] === TI ? 1 : 0;
+    const core = boxDilate(boxErode(T, W, W, 2), W, W, 3);
+    // 머리 바로 옆(턱선·목)은 빼기: 턱의 선을 팔이 가져가면 팔이 들릴 때 턱선이 끊김
+    const hd = new Uint8Array(N); for (let i = 0; i < N; i++) hd[i] = labels[i] === 1 ? 1 : 0;
+    const nearHead = boxDilate(hd, W, W, 10);
+    for (let pass = 0; pass < 4; pass++) {
+      const move = [];
+      for (let i = W; i < N - W; i++) {
+        if (labels[i] !== TI || core[i] || nearHead[i]) continue;
+        for (const j of [i - 1, i + 1, i - W, i + W]) if (labels[j] >= 2 && labels[j] <= 9) { move.push(i, labels[j]); break; }
+      }
+      if (!move.length) break;
+      for (let k = 0; k < move.length; k += 2) labels[move[k]] = move[k + 1];
+    }
+  }
+
+  // 팔 굵기는 실제로 팔이 된 칸으로 다시 제한: 옆에 붙은 꼬리까지 재서 몇 배로 부풀면 어깨뿐 아니라 팔 전체가 몸에 꿰매져서,
+  // 팔이 움직일 때 겨드랑이와 팔 끝이 찢긴 것처럼 늘어남
+  for (const a of ["l", "r"]) {
+    const u = `${a}_uarm`, f = `${a}_farm`; if (!limbs.includes(u) || !painted.has(u)) continue;
+    const ui = PARTS.indexOf(u), fi = PARTS.indexOf(f); let n = 0, x0 = W, x1 = 0, y0 = W, y1 = 0;
+    for (let i = 0; i < N; i++) if (labels[i] === ui || labels[i] === fi) { const x = i % W, y = (i / W) | 0; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (n < 40) continue;
+    const half = n / Math.hypot(x1 - x0 + 1, y1 - y0 + 1) / 2, cap = Math.max(6, half * 1.5);
+    radius[u] = Math.min(radius[u], cap); radius[f] = Math.min(radius[f], cap);
   }
 
   const pivots = {};
@@ -1121,16 +1155,18 @@ export function segment(base, rig) {
         if (j >= 0 && j < N && dist[j] < 0 && labels[j] === 1) { dist[j] = dist[i] + 1; masks.torso[j] = 1; q[qt++] = j; }
     }
   }
-  // 몸과 같은 색으로 몸 위에 붙어 있는 팔다리(털 동물의 앞발 등):
+  // 몸과 같은 색으로 몸 위에 붙어 있는 팔(털 동물의 앞발 등):
   // 그 자리의 몸통을 몸 색으로 메워 두고(under), 팔다리는 뿌리 관절에서만 이어서 덮개처럼 움직임
   // → 들어 올려도 테두리 선이 검게 늘어나거나 몸에 구멍이 나지 않음
-  const under = new Uint8Array(N), softLimbs = new Set(); let underColor = null;
+  // 메우는 범위는 "팔다리가 없었다면 몸이 있었을 자리"만: 팔다리 전체를 메우면 팔이 조금만 안쪽으로 움직여도
+  // 바깥 테두리 옆으로 흰 띠가 드러나고
+  const under = new Uint8Array(N), underTail = new Uint8Array(N), softLimbs = new Set(); let underColor = null, tailColor = null, line = null;
   if (rig.stretch !== false && limbs.length && masks.torso) {
     const R = regionsOf(base), T = PARTS.indexOf("torso"), cnt = new Map();
     for (let i = 0; i < N; i++) if (labels[i] === T || labels[i] === 1) { const id = R.own[i]; if (id >= 0) cnt.set(id, (cnt.get(id) || 0) + 1); }
     let tb = -1, tn = 0; for (const [id, n] of cnt) if (n > tn) { tn = n; tb = id; }
-    const chains = [["l_uarm", "l_farm"], ["r_uarm", "r_farm"], ["l_thigh", "l_shin"], ["r_thigh", "r_shin"]];
-    for (const ch of chains) {
+    // 팔만: 다리는 몸통보다 먼저(뒤에) 그려지므로 메우면 메운 색이 다리의 테두리를 덮어 버림 → 다리는 맞닿은 곳을 꿰매기만
+    for (const ch of [["l_uarm", "l_farm"], ["r_uarm", "r_farm"]]) {
       const li = ch.map(p => PARTS.indexOf(p)); if (!limbs.includes(ch[0])) continue;
       let total = 0, same = 0, edge = 0, touch = 0;
       for (let i = 0; i < N; i++) {
@@ -1144,17 +1180,59 @@ export function segment(base, rig) {
         }
       }
       if (total > 40 && same / total > 0.5 && edge && touch / edge >= 0.3) {
+        // 팔 밑으로 가늘게 삐져나온 몸 테두리 조각은 몸에 남김 (같이 들고 가면 팔 끝에 갈고리처럼 튀어나옴)
+        const M = new Uint8Array(N); for (let i = 0; i < N; i++) M[i] = li.includes(labels[i]) ? 1 : 0;
+        const thick = boxDilate(boxErode(M, W, W, 4), W, W, 5), arm = new Uint8Array(N); let kept = 0;
+        for (let i = 0; i < N; i++) if (M[i] && thick[i]) { arm[i] = 1; kept++; }
+        if (kept < total * 0.75) arm.set(M);   // 원래 가는 팔은 그대로
+        const isBody = i => labels[i] === T || labels[i] === 1 || (M[i] && !arm[i]), body = fillBehind(i => arm[i], isBody);
+        let cover = 0; for (let i = 0; i < N; i++) if (body[i]) cover++;
+        if (cover < total * 0.3) continue;   // 몸 밖으로 나온 팔: 덮개가 아니라 몸에서 이어진 부위 → 맞닿은 곳 전체를 꿰맴
         for (const p of ch) softLimbs.add(p);
-        for (let i = 0; i < N; i++) if (li.includes(labels[i])) { under[i] = 1; masks.torso[i] = 1; }
+        for (let i = 0; i < N; i++) {
+          if (M[i] && !arm[i]) { for (const p of ch) masks[p][i] = 0; masks.torso[i] = 1; }
+          if (body[i]) { under[i] = body[i]; masks.torso[i] = 1; }
+        }
+        // 팔 뒤로 꼬리가 지나가면 그 자리는 꼬리 색으로 (팔이 움직일 때 팔과 꼬리 사이로 배경이 비치지 않게)
+        if (masks.tail) {
+          const TL = PARTS.indexOf("tail"), back = fillBehind(i => arm[i], i => isBody(i) || labels[i] === TL);
+          for (let i = 0; i < N; i++) if (back[i] && !body[i]) { underTail[i] = 1; masks.tail[i] = 1; }
+          // 팔과 꼬리 사이 테두리 선은 가운데서 나뉘어 있음 → 팔에 가까운 쪽 선은 전부 팔이 가져감 (꼬리에 반쪽 선이 남아 겹선이 되던 것)
+          const dark = i => 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2] < R.lineL;
+          const from = new Int8Array(N); let q = [];
+          for (let i = W; i < N - W; i++) {
+            if (labels[i] !== TL) continue;
+            for (const j of [i - 1, i + 1, i - W, i + W]) if (isBody(j) || arm[j]) { q.push(j); from[j] = arm[j] ? labels[j] : -1; }
+          }
+          for (let step = 0; step < 10 && q.length; step++) {
+            const next = [];
+            for (const i of q) for (const j of [i - 1, i + 1, i - W, i + W])
+              if (j >= 0 && j < N && labels[j] === TL && !from[j] && dark(j)) { from[j] = from[i]; next.push(j); if (from[i] > 0) { masks[PARTS[from[i]]][j] = 1; underTail[j] = 1; } }
+            q = next;
+          }
+          // 선 바깥의 흐린 가장자리 2px도 꼬리 색으로 (팔 둘레에 실선이 남지 않게)
+          let ring = []; for (let i = W; i < N - W; i++) if (from[i] > 0) ring.push(i);
+          for (let step = 0; step < 2; step++) {
+            const next = [];
+            for (const i of ring) for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < N && labels[j] === TL && !from[j]) { from[j] = from[i]; underTail[j] = 1; next.push(j); }
+            ring = next;
+          }
+        }
       }
     }
     if (softLimbs.size) {
       const acc = [0, 0, 0]; let n = 0;
       for (let i = 0; i < N; i += 3) if (R.rid[i] === tb && data[i * 4 + 3] > 200) { acc[0] += data[i * 4]; acc[1] += data[i * 4 + 1]; acc[2] += data[i * 4 + 2]; n++; }
       underColor = n ? acc.map(v => Math.round(v / n)) : [255, 255, 255];
+      line = bodyLine(data, labels, R.lineL);
+      if (underTail.includes(1)) {
+        const TL = PARTS.indexOf("tail"), list = [];
+        for (let i = 0; i < N; i += 3) if (labels[i] === TL && R.rid[i] >= 0 && data[i * 4 + 3] > 200) list.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+        tailColor = medianColor(list) || underColor;
+      }
     }
   }
-  return { labels, masks, radius, H, pivots, under, underColor, softLimbs };
+  return { labels, masks, radius, H, pivots, under, underColor, underTail, tailColor, line, softLimbs };
 }
 
 export function labelOverlay(base, rig, seg) {
@@ -1170,6 +1248,40 @@ export function labelOverlay(base, rig, seg) {
   return c;
 }
 
+/** 팔다리(inLimb) 자리 중 몸(isBody)이 뒤로 이어져 있었을 곳: 몸 모양을 닫기(넓혔다가 줄이기)로 매끈하게 이었을 때 채워지는 칸 */
+function fillBehind(inLimb, isBody) {   // 값: 0 = 아님, 그 밖 = 이은 몸의 가장자리에서 몇 px 안쪽인지(1부터)
+  const W = CANVAS, N = W * W, out = new Uint8Array(N);
+  let x0 = W, x1 = 0, y0 = W, y1 = 0;
+  for (let i = 0; i < N; i++) if (inLimb(i)) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < x0) return out;
+  // 팔다리 둘레만 잘라서 계산 (빠르고, 그림이 캔버스 끝에 닿아도 바깥이 몸으로 잡히지 않음)
+  const ext = Math.max(x1 - x0, y1 - y0), R = Math.min(120, Math.max(16, ext * 0.9)), pad = Math.ceil(R * 2) + 2;
+  const S = ext + 1 + pad * 2, ox = x0 - pad, oy = y0 - pad, far = new Uint8Array(S * S).fill(1);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const gx = x + ox, gy = y + oy;
+    if (gx >= 0 && gy >= 0 && gx < W && gy < W && isBody(gy * W + gx)) far[y * S + x] = 0;
+  }
+  const d = edt(far, S), wide = new Uint8Array(S * S);
+  for (let i = 0; i < S * S; i++) wide[i] = d[i] <= R ? 1 : 0;
+  const e = edt(wide, S);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = e[(y - oy) * S + x - ox] - R; if (k > 0 && inLimb(y * W + x)) out[y * W + x] = Math.min(250, Math.ceil(k)); }
+  return out;
+}
+/** 몸 실루엣의 테두리 선 굵기와 색 (선이 없는 그림이면 null) */
+function bodyLine(data, labels, lineL) {
+  const W = CANVAS, dark = i => data[i * 4 + 3] > 8 && 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2] < lineL;
+  const ws = [], cols = []; let edges = 0;
+  for (let y = 0; y < W; y += 2) for (const dir of [1, -1]) {
+    let x = dir > 0 ? 0 : W - 1; while (x >= 0 && x < W && labels[y * W + x] < 0) x += dir;
+    if (x < 0 || x >= W || labels[y * W + x] > 1) continue;   // 맨 바깥이 머리·몸통인 줄만
+    edges++;
+    let n = 0; const s = x; while (x >= 0 && x < W && n < 24 && (dark(y * W + x) || n < 1)) { x += dir; n++; }
+    if (n < 2 || n >= 24) continue;
+    const i = y * W + s + dir * (n >> 1); ws.push(n); cols.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+  }
+  if (ws.length < 8 || ws.length < edges * 0.4) return null;
+  return { w: Math.max(2, median(ws)), color: medianColor(cols) };
+}
 function buildParts(base, seg) {
   const { data } = ctx2d(base).getImageData(0, 0, CANVAS, CANVAS);
   const W = CANVAS, parts = {};
@@ -1190,8 +1302,15 @@ function buildParts(base, seg) {
       }
       if (!on) continue;
       const s = (gy * W + gx) * 4, t = (y * w + x) * 4;
+      // 넓힌 1px이 덮개 팔의 그림이면 빼기: 팔이 비켜나면 팔 색 실선이 남아 보임
+      if ((p === "torso" || p === "tail") && !m[gy * W + gx] && [...(seg.softLimbs || [])].some(l => seg.masks[l][gy * W + gx])) continue;
       if (p === "torso" && seg.under && seg.under[gy * W + gx] && seg.underColor) {   // 팔다리 밑은 몸 색으로 메움
-        id.data[t] = seg.underColor[0]; id.data[t + 1] = seg.underColor[1]; id.data[t + 2] = seg.underColor[2]; id.data[t + 3] = 255; continue;
+        // 이은 몸의 가장자리에는 몸 테두리 선도 이어 그림 → 팔이 들려도 몸 옆선이 끊기지 않음
+        const col = seg.line && seg.under[gy * W + gx] <= seg.line.w ? seg.line.color : seg.underColor;
+        id.data[t] = col[0]; id.data[t + 1] = col[1]; id.data[t + 2] = col[2]; id.data[t + 3] = 255; continue;
+      }
+      if (p === "tail" && seg.tailColor && seg.underTail[gy * W + gx]) {
+        id.data[t] = seg.tailColor[0]; id.data[t + 1] = seg.tailColor[1]; id.data[t + 2] = seg.tailColor[2]; id.data[t + 3] = 255; continue;
       }
       id.data[t] = data[s]; id.data[t + 1] = data[s + 1]; id.data[t + 2] = data[s + 2]; id.data[t + 3] = data[s + 3];
     }
@@ -1248,7 +1367,7 @@ export function flatRegions(base, tol = 38) {
     for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W])
       if (j >= 0 && j < N && own[j] < 0 && data[j * 4 + 3] > 8) { own[j] = own[i]; dist[j] = dist[i] + 1; q[t++] = j; }
   }
-  return { rid, own, regs, data };
+  return { rid, own, regs, data, lineL };
 }
 function regionNear(R, x, y, rad = 8) {
   const W = CANVAS;
@@ -1426,11 +1545,11 @@ function footLine(base) {
  * 짧은 발을 가진 캐릭터에서 다리 붓이 몸 아랫선 위(몸 모서리·옆선)까지 칠해졌으면 그 부분은 몸통으로 되돌림.
  * 몸 모서리가 다리에 들어가면 다리가 움직일 때 몸의 외곽선이 뜯겨 나가고 발이 따로 놀기 때문. 되돌린 칸 수를 돌려줌
  */
-export function clipStubLegPaint(base, paint) {
+export function clipStubLegPaint(base, paint, before = null) {   // before: 붓질 전. 있으면 몸통이던 곳만 되돌림 (꼬리·귀 등을 다리로 바꿔 칠한 것은 그대로)
   const F = footLine(base); if (!F || F.depth > 0.2 * F.H) return 0;
   const W = CANVAS, L = BRUSH_CODE.l_leg, R = BRUSH_CODE.r_leg;
   let n = 0;
-  for (let y = 0; y <= F.level; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (paint[i] === L || paint[i] === R) { paint[i] = BRUSH_CODE.torso; n++; } }
+  for (let y = 0; y <= F.level; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if ((paint[i] === L || paint[i] === R) && (!before || !before[i] || before[i] === BRUSH_CODE.torso)) { paint[i] = BRUSH_CODE.torso; n++; } }
   return n;
 }
 
@@ -1685,6 +1804,28 @@ export function paintFromLabels(base, seg, keep = null) {
     if (b) out[i] = BRUSH_CODE[b];
   }
   return out;
+}
+/** 자동 보정(색 면 맞추기)까지 끝난 부위를 칠하기로 굳힘 → 이때부터는 칠한 그대로가 부위 (눈 칠은 유지) */
+export function bakePaint(base, rig) {
+  const prev = decodePaint(rig.paint), out = paintFromLabels(base, segment(base, { ...rig, paint_exact: false }));
+  if (prev) for (let i = 0; i < out.length; i++) if (prev[i] === BRUSH_CODE.eye) out[i] = prev[i];
+  return out;
+}
+/**
+ * 꼬리·귀를 대충 칠해도 끊기지 않게: 방금 붓질로 색 면의 40%를 넘긴 꼬리(귀)는 그 면의 나머지도 채움.
+ * 이미 꼬리(귀)였던 면은 건드리지 않음 → 그 위에 따로 칠한 다른 부위가 지워지지 않게
+ */
+export function completeAppendages(base, before, paint) {
+  const R = regionsOf(base), codes = [BRUSH_CODE.tail, BRUSH_CODE.ear], st = new Map();
+  for (let i = 0; i < paint.length; i++) {
+    const id = R.own[i]; if (id < 0 || !paint[i]) continue;
+    let c = st.get(id); if (!c) st.set(id, c = [0, 0, 0, 0, 0]);
+    c[0]++;
+    codes.forEach((k, j) => { if (before[i] === k) c[1 + j]++; if (paint[i] === k) c[3 + j]++; });
+  }
+  const win = new Map();
+  for (const [id, c] of st) for (let j = 0; j < 2; j++) if (c[0] >= 30 && c[3 + j] > 0.4 * c[0] && c[1 + j] <= 0.4 * c[0]) win.set(id, codes[j]);
+  if (win.size) for (let i = 0; i < paint.length; i++) { const k = win.get(R.own[i]); if (k !== undefined && paint[i] && paint[i] !== BRUSH_CODE.eye) paint[i] = k; }
 }
 /** 칠한 부위에서 관절 위치를 계산: 부위끼리 맞닿은 곳 = 관절, 몸에서 가장 먼 끝 = 손·발 */
 export function rigFromPaint(base, rig, paint) {
@@ -2276,6 +2417,11 @@ export class Puppet {
       M[`${s}_uarm`] = mul(M.torso, rot(d[`${s}_uarm`], J[`${s}_shoulder`]));
       M[`${s}_farm`] = mul(M[`${s}_uarm`], rot(d[`${s}_farm`], J[`${s}_elbow`]));
       M[`${s}_thigh`] = mul(root, rot(d[`${s}_thigh`], J[`${s}_hip`]));
+      // 짧은 발은 몸 아랫선에 붙어 다님: 제자리에 두면 몸이 기울 때 한쪽 발이 몸 뒤로 완전히 가려짐
+      if (Math.hypot(J[`${s}_foot`][0] - J[`${s}_hip`][0], J[`${s}_foot`][1] - J[`${s}_hip`][1]) <= 0.15 * (this.Hc || 400)) {
+        const a = apply(M.torso, J[`${s}_hip`]), b = apply(root, J[`${s}_hip`]);
+        M[`${s}_thigh`] = mul(tr(a[0] - b[0], a[1] - b[1]), M[`${s}_thigh`]);
+      }
       M[`${s}_shin`] = mul(M[`${s}_thigh`], rot(d[`${s}_shin`], J[`${s}_knee`]));
     }
     return M;

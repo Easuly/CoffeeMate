@@ -98,6 +98,7 @@ export function buildMesh(seg, parts, J, headR) {
     // 꼬리는 몸통뿐 아니라 머리 옆에도 붙어 있는 일이 많음 → 맞닿은 쪽 모두에 꿰맴 (한쪽만 꿰매면 흔들 때 다른 쪽이 벌어짐)
     for (const parent of [rel[0], ...(ALSO[p] || [])]) {
       const qi = names.indexOf(parent); if (qi < 0) continue;
+      if (p === "tail" && seg.softLimbs?.has(parent)) continue;   // 덮개처럼 움직이는 팔: 꼬리는 팔 밑까지 채워져 있으니 꿰매지 않음 (꿰매면 팔 테두리가 꼬리에 끌려 찢김)
       let jc = null, jr = 0;
       if ((rel[1] === "joint" || seg.softLimbs?.has(p)) && ROOT_JOINT[p]) { jc = J[ROOT_JOINT[p]]; jr = Math.max(step * 1.6, (seg.radius[p] || 10) * 2.2); }
       for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {

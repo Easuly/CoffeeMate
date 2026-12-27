@@ -629,6 +629,8 @@ setMode("brush", "head");
 $("brushSize").oninput = e => { brushSize = Number(e.target.value); $("brushSizeVal").textContent = brushSize + "px"; };
 
 function ensurePaint() {
+  // 처음 칠할 때 화면에 보이는 부위 그대로를 칠하기로 굳힘 → 그 뒤로는 칠한 대로 나옴 (꼬리·귀 위에 덧칠한 것이 되돌아가지 않게)
+  if (!rig.paint_exact) { paintArr = E.bakePaint(base, rig); rig.paint = E.encodePaint(paintArr); rig.paint_exact = true; }
   if (!paintArr) { const d = E.decodePaint(rig.paint); paintArr = d ? d.slice() : new Uint8Array(E.CANVAS * E.CANVAS); }
 }
 function pushUndo() { ensurePaint(); paintUndo.push(paintArr.slice()); if (paintUndo.length > 30) paintUndo.shift(); }
@@ -668,8 +670,9 @@ function smartFill(pts) {
   for (let i = 0; i < W * W; i++) if (m[i * 4 + 3] >= 100 && regs.own[i] >= 0 && paintArr[i] !== E.BRUSH_CODE.eye) paintArr[i] = code;
   return `그 범위에 따로 나뉜 조각이 없어서, 그린 모양 그대로 ${label}(으)로 칠했어요.`;
 }
-function commitPaint() {
-  E.clipStubLegPaint(base, paintArr);   // 짧은 발: 다리 칠이 몸 아랫선 위로 올라간 부분은 몸통으로 (몸 외곽선이 뜯기지 않게)
+function commitPaint(before = null) {   // before: 이번 붓질 전 칠하기 (되돌리기처럼 붓질이 아니면 없음)
+  if (before) E.completeAppendages(base, before, paintArr);
+  if (before) E.clipStubLegPaint(base, paintArr, before);   // 짧은 발: 다리 칠이 몸 아랫선 위로 올라간 부분은 몸통으로 (몸 외곽선이 뜯기지 않게)
   rig.paint = E.encodePaint(paintArr);
   // 팔·다리를 칠했으면 자동으로 '있음'
   for (const v of new Set(paintArr)) {
@@ -733,7 +736,7 @@ ed.addEventListener("pointerup", () => {
   if (mode === "brush" && stroking) {
     stroking = false;
     if (smartPts) { const pts = smartPts; smartPts = null; $("appNote").textContent = smartFill(pts); }
-    commitPaint(); return;
+    commitPaint(paintUndo[paintUndo.length - 1]); return;
   }
 });
 ed.addEventListener("pointerleave", () => { hoverJ = null; cursorW = null; showTip(null); if (mode !== "joints") drawEditor(); });
@@ -742,7 +745,7 @@ $("findApp").onclick = () => {
   ensurePaint(); pushUndo();
   const r = E.findAppendages(base, rig, rig.face, paintArr);
   if (!r || !r.paint) { paintUndo.pop(); $("appNote").textContent = "귀나 꼬리로 보이는 곳을 못 찾았어요. '귀'·'꼬리' 붓으로 직접 칠해 주세요."; return; }
-  paintArr = r.paint; commitPaint();
+  paintArr = r.paint; commitPaint(paintUndo[paintUndo.length - 1]);
   $("appNote").textContent = `귀 ${r.ears}개${r.tail ? ", 꼬리 1개" : ""}를 찾았어요. 틀리면 되돌리기나 '자동(지우개)'로 지워주세요.`;
 };
 $("paintUndo").onclick = () => { if (!paintUndo.length) return; paintArr = paintUndo.pop(); commitPaint(); };
@@ -750,11 +753,11 @@ $("paintClear").onclick = () => {   // 자동 인식 결과대로 처음부터 �
   if (!rig) return;
   ensurePaint(); pushUndo();
   const keepUndo = paintUndo;
-  rig.paint = undefined; rig.paint_full = false;
+  rig.paint = undefined; rig.paint_full = false; rig.paint_exact = false;
   const auto = E.autoDetect(base);
   rig.joints = auto.joints; rig.has_arms = auto.has_arms; rig.has_legs = auto.has_legs;
   if (rig.face) { E.refineByFace(base, rig, rig.face); E.refineArmsByRegions(base, rig, rig.face); }
-  ensureFullPaint(); paintUndo = keepUndo;
+  ensureFullPaint(); ensurePaint(); E.clipStubLegPaint(base, paintArr); paintUndo = keepUndo;
   commitPaint();
 };
 /** 칠하기 배열이 캐릭터 전체를 덮게: 비어 있는 곳은 자동 인식 부위로 채움 */

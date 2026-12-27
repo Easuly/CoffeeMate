@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.x - 2026-12-27
+
+- Painting over ears and tails works. A tail or ear used to take back its whole color area after every stroke, so other parts painted on top disappeared. What you paint now stays. A roughly painted tail or ear is still filled in once, right after the stroke.
+- Attached arms: only the area where the body really continues behind the arm is filled in, with the body outline drawn along its edge. Before, the whole arm shape was filled, so a white strip showed next to the arm when it moved.
+- Arms next to a tail: the tail continues behind the arm, the arm keeps its full outline, and the arm is stitched only at the shoulder, so its tip no longer tears.
+- Short feet keep their outline in every pose, no longer come loose, and follow the body when it tilts.
+- Leg paint above the body's bottom line only goes back to the body where it was body before, so legs can be painted over a tail or ear.
+
 ## 0.4.x - 2026-12-26
 
 - Fixed a recognition regression from 0.4.31: recognition ran on an image resampled into the display image's frame, and that tiny resampling difference made eye detection pick eyelid lines on some characters (wrong neck, missing paws). Recognition now runs in its own frame as before and the result is mapped onto the display image.

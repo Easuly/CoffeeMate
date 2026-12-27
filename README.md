@@ -31,6 +31,10 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 <!-- whatsnew:start -->
 ## What's new
 
+### 0.4.x - 2026-12-27
+
+- Paint any part over ears and tails, no more white strips or torn tips on moving arms, and short feet keep their outline.
+
 ### 0.4.x - 2026-12-22
 
 - Better recognition (attached arms, one-color animals, gradient backgrounds), buddies, reminders, four new poses, and zoom in the background editor.
