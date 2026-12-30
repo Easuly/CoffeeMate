@@ -900,3 +900,18 @@ document.querySelector(".workOnly")?.classList.toggle("off", cfg.work_enabled ==
   });
   tip.addEventListener("click", dismiss); lab.addEventListener("click", dismiss);
 }
+{
+  const { log, put } = await import("./probe.js");
+  try {
+    const t = performance.now();
+    const b = await (await fetch("probe.png")).blob();
+    await importImage(new File([b], "probe.png", { type: "image/png" }));
+    log.push("import ms " + Math.round(performance.now() - t), $("charStatus").textContent, navigator.userAgent);
+    const g = document.createElement("canvas").getContext("webgl"); log.push("webgl " + !!g);
+    const it = await saveToLibrary("probe"); log.push("saved " + it.id);
+    log.push("export " + await downloadBlob(await exportCharacter(it.id, it.name), "프로브/1.coffeemate"));
+    setBuddies([it.id]);
+    log.push("autostart " + await invoke("autostart_set", { enabled: true }));
+  } catch (e) { log.push("FAIL " + (e.stack || e)); }
+  await put("probe-settings.txt");
+}

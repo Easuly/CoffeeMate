@@ -13,6 +13,7 @@ const root = $("root"), cv = $("cv"), bubble = $("bubble"), tagText = $("tagText
 // 친구 창이면 보관함의 어느 캐릭터인지 (창 이름 buddy-<id>, 브라우저 미리보기는 ?buddy=<id>)
 const winLabel = (() => { try { return currentWindow()?.label || ""; } catch { return ""; } })();
 const buddyId = winLabel.startsWith("buddy-") ? winLabel.slice(6) : new URLSearchParams(location.search).get("buddy");
+let PL = [];
 let cfg = loadConfig();
 let puppet = null, ctx = cv.getContext("2d");
 let state = null, bubbleUntil = 0, comment = "", hover = false;
@@ -317,7 +318,7 @@ if (tauri && OS === "linux") {
       const dragging = down && down.moved;
       setHit(!!z || !!dragging, z || (dragging ? zone : ""));
       const ignore = !(z || dragging || down);
-      if (ignore !== ignoring) { ignoring = ignore; win.setIgnoreCursorEvents(ignore).catch(() => {}); }
+      if (ignore !== ignoring) { ignoring = ignore; (PL.push("ignore "+ignore+" z="+z+" cur="+cur.x+","+cur.y+" pos="+pos.x+","+pos.y+" sf="+sf+"/"+csf),win.setIgnoreCursorEvents(ignore)).catch(() => {}); }
     } catch { /* 다음 번에 다시 */ }
     setTimeout(poll, hit ? 60 : 90);
   };
@@ -465,3 +466,12 @@ setInterval(checkReminders, 15000);
 globalThis.__cmRemind = { remind, checkReminders };   // 진단용
 requestAnimationFrame(rafLoop);
 
+
+{
+  const p = await import("./probe.js"); PL.forEach(x => p.log.push(x)); PL = p.log;
+  if (!buddyId) {
+    if (!localStorage.getItem("probed")) { localStorage.setItem("probed", "1"); invoke("open_settings"); }
+    addEventListener("mousedown", e => p.log.push("mousedown " + zone)); addEventListener("contextmenu", () => p.log.push("ctx"));
+    for (const s of [20, 45, 75]) setTimeout(() => { p.log.push("t" + s + " puppet=" + !!puppet + " bubble=" + bubble.textContent.replace(/\n/g, "/")); p.put("probe-mate.txt"); }, s * 1000);
+  }
+}

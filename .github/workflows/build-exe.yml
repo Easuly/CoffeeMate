@@ -15,7 +15,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: windows-latest, name: windows, file: CoffeeMate.exe }
           # 오래된 배포판에서도 켜지게 일부러 낮은 버전에서 빌드
           - { os: ubuntu-22.04, name: linux, file: CoffeeMate-linux-x86_64.AppImage }
           - { os: macos-latest, name: mac, file: CoffeeMate-mac.dmg }
@@ -83,37 +82,43 @@ jobs:
           sleep 15
           pgrep -x CoffeeMate
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CoffeeMate-${{ matrix.name }}
-          path: dist/${{ matrix.file }}
-          if-no-files-found: error
-
-  release:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VERSION }}
-          name: CoffeeMate v${{ env.VERSION }}
-          target_commitish: ${{ github.sha }}
-          body: |
-            | 운영체제 | 받을 파일 |
-            |---|---|
-            | Windows 10/11 | `CoffeeMate.exe` 받아서 실행 |
-            | 맥 (macOS 12 이상) | `CoffeeMate-mac.dmg` 열어서 응용 프로그램 폴더로 옮기기 |
-            | 리눅스 (x86_64) | `CoffeeMate-linux-x86_64.AppImage` 받아서 실행 권한 주고 실행 |
-
-            처음 켤 때 경고가 뜨면 [내려받기 안내](https://github.com/Easuly/CoffeeMate#내려받기)를 봐 주세요.
-          files: dist/*
-          fail_on_unmatched_files: true
-          make_latest: true
+      - name: Probe (Mac)
+        if: matrix.name == 'mac'
+        run: |
+          sleep 45
+          mkdir shots; screencapture -x shots/1.png || true
+          pmset -g batt | head -1; sw_vers; system_profiler SPDisplaysDataType | grep -i resol || true
+          brew install -q cliclick >/dev/null 2>&1 || true
+          POS=$(grep -h "ignore" ~/Downloads/probe-mate*.txt | tail -1); echo "$POS"
+          cat ~/Downloads/probe-*.txt; ls -la ~/Downloads
+          python3 - <<'P' > xy.txt
+          import re,glob
+          t="".join(open(f).read() for f in glob.glob("/Users/runner/Downloads/probe-mate*.txt"))
+          m=re.findall(r"pos=(-?\d+),(-?\d+) sf=([\d.]+)",t)
+          x,y,s=map(float,m[-1]) if m else (0,0,1)
+          print(int(x/s+118),int(y/s+92+75))
+          P
+          read X Y < xy.txt; echo "char $X $Y"
+          cliclick m:$X,$Y; sleep 2; screencapture -x shots/2.png || true
+          cliclick dd:$X,$((Y-15)); for i in 1 2 3 4 5 6; do cliclick dm:$((X-i*20)),$((Y-15-i*15)); sleep .1; done; cliclick du:$((X-120)),$((Y-105)); sleep 2; screencapture -x shots/3.png || true
+          cliclick rc:$((X-120)),$((Y-90)); sleep 2; screencapture -x shots/4.png || true; cliclick kp:esc || true
+          sleep 20
+          echo ---; ls ~/Downloads; for f in ~/Downloads/probe-mate*.txt; do echo "== $f"; cat "$f"; echo; done
+          ls -la ~/Library/LaunchAgents ~/Library/WebKit ~/Library/Caches "$HOME/Library/Application Support" | grep -i "easuly\|coffee\|^/" ; cat ~/Library/LaunchAgents/*offee* || true
+          log show --last 3m --predicate 'process == "CoffeeMate"' --style compact 2>/dev/null | grep -i "error\|fault" | head -10 || true
+          for n in 1 2 3 4; do sips -Z 1000 -s format jpeg -s formatOptions 55 shots/$n.png --out shots/$n.jpg >/dev/null; echo "IMG$n:$(base64 -i shots/$n.jpg | tr -d '\n')"; done
+          pkill -x CoffeeMate; sleep 2
+      - name: Update probe (Mac)
+        if: matrix.name == 'mac'
+        run: |
+          mkdir srv; cp dist/CoffeeMate-mac.dmg srv/; S=$(shasum -a 256 srv/CoffeeMate-mac.dmg | cut -d' ' -f1)
+          echo "{\"tag_name\":\"v0.4.${{ github.run_number }}\",\"assets\":[{\"name\":\"CoffeeMate-mac.dmg\",\"digest\":\"sha256:$S\",\"browser_download_url\":\"http://127.0.0.1:8099/CoffeeMate-mac.dmg\"}]}" > srv/latest.json
+          (cd srv && python3 -m http.server 8099 >/dev/null 2>&1 &)
+          perl -pi -e 's/^version = "[^"]*"/version = "0.0.1"/ if $. < 6' src-tauri/Cargo.toml
+          perl -pi -e 's/"version": "[^"]*"/"version": "0.0.1"/' src-tauri/tauri.conf.json
+          perl -pi -e 's#&format!\("https://api.github.com/repos/\{REPO\}/releases/latest"\)#"http://127.0.0.1:8099/latest.json"#; s#&format!\("https://github.com/\{REPO\}/releases/download/"\)#"http://127.0.0.1:8099/"#' src-tauri/src/updater.rs
+          npx --yes @tauri-apps/cli@2 build --bundles app
+          rm -rf /Applications/CoffeeMate.app; ditto src-tauri/target/release/bundle/macos/CoffeeMate.app /Applications/CoffeeMate.app
+          V() { defaults read /Applications/CoffeeMate.app/Contents/Info CFBundleShortVersionString; }
+          V; open /Applications/CoffeeMate.app; sleep 95; V; ps ax | grep "[C]offeeMate.app"; ls -la /Applications | grep -i coffee
+          codesign --verify --deep --strict /Applications/CoffeeMate.app && echo signed-ok
