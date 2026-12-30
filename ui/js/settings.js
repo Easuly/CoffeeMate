@@ -374,9 +374,18 @@ drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add(
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", e => {
   e.preventDefault(); drop.classList.remove("over");
-  const f = e.dataTransfer.files[0];
-  if (f && /\.coffeemate$/i.test(f.name)) importLibFile(f); else importImage(f);   // 캐릭터 파일도 끌어다 놓기
+  importDropped(e.dataTransfer.files[0]);
 });
+function importDropped(f) { if (f && /\.coffeemate$/i.test(f.name)) importLibFile(f); else importImage(f); }   // 캐릭터 파일도 끌어다 놓기
+if (tauri && OS === "linux") {   // 리눅스는 앱(Rust)이 파일을 읽어서 넘겨줌
+  const on = (name, fn) => tauri.event.listen(name, fn).catch(() => {});
+  on("tauri://drag-enter", () => drop.classList.add("over"));
+  on("tauri://drag-leave", () => drop.classList.remove("over"));
+  on("tauri://drag-drop", () => drop.classList.remove("over"));
+  on("dropped-file", ev => importDropped(new File([Uint8Array.from(atob(ev.payload.data), c => c.charCodeAt(0))], ev.payload.name)));
+}
+// 맥·리눅스 웹뷰의 기본 우클릭 메뉴(새로 고침 등)는 숨김. 글자 넣는 칸의 붙여넣기 메뉴는 남김
+if (OS !== "windows") addEventListener("contextmenu", e => { if (!e.target.closest?.("input, textarea, [contenteditable=true]")) e.preventDefault(); });
 let clearArmed = 0;   // 실수 방지: 3초 안에 한 번 더 누르면 지움
 $("btnClear").onclick = async () => {
   if (Date.now() - clearArmed > 3000) {
