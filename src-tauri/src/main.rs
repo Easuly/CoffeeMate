@@ -229,8 +229,7 @@ fn save_position_after_move(app: &AppHandle) {
             v.sort();
             v
         };
-        std::thread::sleep(Duration::from_secs(5));
-        let mut last = read(&app);
+        let mut last = Vec::new(); // 비워 두고 시작해서, 옮기지 않은 첫 자리도 저장됨
         loop {
             std::thread::sleep(Duration::from_secs(5));
             let now = read(&app);

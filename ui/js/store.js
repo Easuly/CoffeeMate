@@ -222,6 +222,14 @@ export async function loadCharacter() {
 
 // ── 운영체제 ("mac" | "linux" | "windows") ──
 export const OS = /Mac/.test(navigator.userAgent) ? "mac" : /Linux|X11/.test(navigator.userAgent) ? "linux" : "windows";
+// 리눅스(WebKitGTK 2.50): 2D 캔버스 가속과 WebGL이 부딪쳐서, 켤 때마다 셋 중 한 번꼴로 캐릭터가 빈 그림이 됨.
+// 2D 캔버스를 전부 CPU 방식으로 만들면 안 생김 (작은 창이라 느려지지 않음)
+if (OS === "linux") {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opt) {
+    return getContext.call(this, type, type === "2d" ? { ...opt, willReadFrequently: true } : opt);
+  };
+}
 // ── Tauri 연결 (브라우저에서 열면 없음) ──
 export const tauri = window.__TAURI__ || null;
 export const currentWindow = () => tauri?.window?.getCurrentWindow?.() || null;

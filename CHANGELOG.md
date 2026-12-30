@@ -6,6 +6,8 @@
 - Linux version: a single x86_64 AppImage. Only the shape of the character, tag and bubble takes the mouse, everything else passes clicks through, also under XWayland.
 - Automatic updates work on all three systems. A release is only published when all three builds and start-up checks succeed.
 - On macOS and Linux, exported characters are written to the Downloads folder, and the window position is saved shortly after moving, not only on quit.
+- Linux: fixed the character sometimes staying invisible after a start (only the time tag showed). The accelerated 2D canvas of the bundled WebKitGTK conflicted with WebGL, so 2D canvases now run on the CPU there.
+- macOS and Linux: the first position is saved too, so the character no longer jumps to the middle of the screen after a restart.
 
 ## 0.4.x - 2026-12-27
 
