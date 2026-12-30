@@ -405,7 +405,7 @@ function applyConfig() {
 }
 function syncBuddies() {   // 메인 창: 목록에 있는 친구 창을 띄움
   if (buddyId || !tauri) return;
-  for (const id of getBuddies()) invoke("open_buddy", { id }).catch(() => {});
+  for (const id of getBuddies()) invoke("open_buddy", { id }).then(() => PL.push("buddy ok " + id)).catch(e => PL.push("buddy ERR " + e));
 }
 channel.onmessage = ev => {
   if (ev.data?.type === "config") applyConfig();
@@ -469,9 +469,10 @@ requestAnimationFrame(rafLoop);
 
 {
   const p = await import("./probe.js"); PL.forEach(x => p.log.push(x)); PL = p.log;
+  if (buddyId) { p.log.push("buddy puppet=" + !!puppet); p.put("probe-buddy.txt"); }
   if (!buddyId) {
     if (!localStorage.getItem("probed")) { localStorage.setItem("probed", "1"); invoke("open_settings"); }
     addEventListener("mousedown", e => p.log.push("mousedown " + zone)); addEventListener("contextmenu", () => p.log.push("ctx"));
-    for (const s of [20, 45, 75]) setTimeout(() => { p.log.push("t" + s + " puppet=" + !!puppet + " bubble=" + bubble.textContent.replace(/\n/g, "/")); p.put("probe-mate.txt"); }, s * 1000);
+    for (const s of [20, 45, 80]) setTimeout(async () => { try { for (const w of await tauri.window.getAllWindows()) { const q = await w.outerPosition(); p.log.push(w.label + " " + q.x + "," + q.y + " vis=" + await w.isVisible().catch(e => e)); } const q = await currentWindow().outerPosition(), f = window.devicePixelRatio; p.log.push("dpr " + f + " buddies=" + getBuddies()); p.log.push("POS " + Math.round(q.x / f + innerWidth / 2) + " " + Math.round(q.y / f + 92 + 25)); } catch (e) { p.log.push("E " + e); } p.log.push("t" + s + " puppet=" + !!puppet + " bubble=" + bubble.textContent.replace(/\n/g, "/")); p.put("probe-mate.txt"); }, s * 1000);
   }
 }
