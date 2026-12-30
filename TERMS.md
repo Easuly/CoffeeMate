@@ -1,10 +1,10 @@
 # CoffeeMate Terms of Use
 
-Effective date: December 27, 2026
+Effective date: December 30, 2026
 
 ## 1. About these terms
 
-These terms apply to your use of CoffeeMate for Windows (the "app"), distributed at [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate) by the operator of the GitHub account [Easuly](https://github.com/Easuly) (the "developer"). If you do not agree to these terms, please do not use the app and delete it.
+These terms apply to your use of CoffeeMate for Windows, macOS and Linux (the "app"), distributed at [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate) by the operator of the GitHub account [Easuly](https://github.com/Easuly) (the "developer"). If you do not agree to these terms, please do not use the app and delete it.
 
 ## 2. Using the app
 

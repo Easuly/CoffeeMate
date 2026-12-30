@@ -123,7 +123,7 @@ fn show_settings(app: &AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("mate.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("mate.html".into()))
         .title("CoffeeMate 설정")
         .inner_size(980.0, 720.0)
         .min_inner_size(860.0, 600.0)
@@ -132,7 +132,14 @@ fn show_settings(app: &AppHandle) -> Result<(), String> {
         // 최대화 막기 (크기 조절은 가능)
         .maximizable(false)
         // 불투명 창 + CSS 배경: 아크릴은 창 크기를 키우면 예전 크기만큼만 칠해지는 문제가 있어서 뺌
-        .background_color(Color(18, 20, 27, 255))
+        .background_color(Color(18, 20, 27, 255));
+    // 그림 파일을 설정 창에 끌어다 놓는 것은 화면(HTML) 쪽에서 직접 받음 (리눅스는 forward_dropped_file)
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.disable_drag_drop_handler();
+    // 맥은 제목 표시줄이 시스템 테마를 따라 하얗게 나와서 어두운 화면에 맞춤
+    #[cfg(target_os = "macos")]
+    let builder = builder.theme(Some(tauri::Theme::Dark));
+    builder
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -235,6 +242,28 @@ fn save_position_after_move(app: &AppHandle) {
     });
 }
 
+/// 리눅스: 웹뷰가 끌어다 놓은 파일의 내용을 페이지에 주지 않아서, 여기서 읽어 설정 창에 전달
+#[cfg(target_os = "linux")]
+fn forward_dropped_file(window: &tauri::Window, event: &tauri::WindowEvent) {
+    use base64::Engine;
+    let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event else { return };
+    let Some(path) = paths.first().cloned() else { return };
+    if window.label() != "settings" {
+        return;
+    }
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() < 80_000_000) {
+            return;
+        }
+        if let Ok(bytes) = std::fs::read(&path) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let _ = app.emit_to("settings", "dropped-file", serde_json::json!({ "name": name, "data": data }));
+        }
+    });
+}
+
 /// 리눅스: GTK가 켜지기 전에 정해야 하는 환경 설정
 #[cfg(target_os = "linux")]
 fn linux_env() {
@@ -303,6 +332,10 @@ fn main() {
                 });
             }
             Ok(())
+        })
+        .on_window_event(|_window, _event| {
+            #[cfg(target_os = "linux")]
+            forward_dropped_file(_window, _event);
         })
         .invoke_handler(tauri::generate_handler![open_settings, open_buddy, close_buddy, quit_app, autostart_get, autostart_set, app_info, check_update, set_hit_region, save_download])
         .run(tauri::generate_context!())

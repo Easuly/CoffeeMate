@@ -1,6 +1,6 @@
 # CoffeeMate Privacy Policy
 
-Effective date: December 27, 2026
+Effective date: December 30, 2026
 
 ## At a glance
 
@@ -11,7 +11,7 @@ Effective date: December 27, 2026
 | Does the app use the internet? | It contacts GitHub to check for and download updates. |
 | Can my picture ever leave my PC? | Only if you enter your own OpenRouter API key and run an online AI feature yourself. |
 
-This policy applies to CoffeeMate for Windows (the "app"), distributed on GitHub at [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate). The "developer" is the operator of the GitHub account [Easuly](https://github.com/Easuly), which distributes the app.
+This policy applies to CoffeeMate for Windows, macOS and Linux (the "app"), distributed on GitHub at [Easuly/CoffeeMate](https://github.com/Easuly/CoffeeMate). The "developer" is the operator of the GitHub account [Easuly](https://github.com/Easuly), which distributes the app.
 
 ## 1. Information the developer collects
 
@@ -49,11 +49,13 @@ The request also carries your IP address and the app name (`CoffeeMate`). OpenRo
 
 If you do not want this, do not enter an API key. If you have already entered one, you can remove it on the "온라인 AI" (Online AI) tab in settings. We recommend not using these features with sensitive pictures, such as photos of faces.
 
-### Microsoft WebView2
+### Microsoft WebView2 (Windows only)
 
-The app uses Microsoft Edge WebView2, a Windows component, to display its screens. WebView2 includes Microsoft Defender SmartScreen. WebView2 and SmartScreen may collect diagnostic data, crash data and information needed for security checks, and send it to Microsoft. The developer does not receive this information. Microsoft handles it under the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+On Windows, the app uses Microsoft Edge WebView2, a Windows component, to display its screens. WebView2 includes Microsoft Defender SmartScreen. WebView2 and SmartScreen may collect diagnostic data, crash data and information needed for security checks, and send it to Microsoft. The developer does not receive this information. Microsoft handles it under the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
 You can control optional diagnostic data in Windows Settings under "Privacy & security > Diagnostics & feedback". Required diagnostic data may still be sent.
+
+On macOS and Linux, the app displays its screens with WebKit (the one built into macOS, or the one included in the Linux file) and does not use WebView2.
 
 ## 4. When you share a character file
 
