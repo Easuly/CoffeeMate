@@ -281,7 +281,8 @@ fn linux_env() {
 fn main() {
     #[cfg(target_os = "linux")]
     linux_env();
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default()
         // 두 번 실행하면 캐릭터를 하나 더 띄우지 않고 설정 창을 엶
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let app = app.clone();
@@ -301,9 +302,6 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
-            // 맥: Dock에 아이콘을 띄우지 않음 (Windows의 작업 표시줄 숨김과 같은 역할)
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             updater::cleanup();
             save_position_after_move(app.handle());
             // 새 버전 확인 (디버그 빌드에서는 안 함):
@@ -338,6 +336,11 @@ fn main() {
             forward_dropped_file(_window, _event);
         })
         .invoke_handler(tauri::generate_handler![open_settings, open_buddy, close_buddy, quit_app, autostart_get, autostart_set, app_info, check_update, set_hit_region, save_download])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("CoffeeMate 실행 오류");
+    // 맥: Dock에 아이콘을 띄우지 않음 (Windows의 작업 표시줄 숨김과 같은 역할).
+    // 켜진 뒤에 바꾸면 잠깐 일반 앱이 되어 Dock의 '최근 사용'에 남으므로 켜지기 전에 정함
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    app.run(|_, _| {});
 }

@@ -65,10 +65,14 @@ An exported `.coffeemate` file can contain **the original picture you first adde
 
 Information stored on your PC stays there until you delete it. Deleting only the program file does not remove it. To delete everything:
 
-1. In settings, turn off "Windows 시작할 때 자동 실행" (Start with Windows), then quit the app.
-2. Delete the folder `%LOCALAPPDATA%\com.easuly.deskmate` (pictures, settings and API key).
-3. Delete the folder `%APPDATA%\com.easuly.deskmate` if it exists (window position).
-4. Delete `CoffeeMate.exe`.
+1. In settings, turn off automatic start ("Windows 시작할 때 자동 실행" or "컴퓨터 켤 때 자동 실행"), then quit the app.
+2. Delete the folders and the app itself:
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Pictures, settings and API key | `%LOCALAPPDATA%\com.easuly.deskmate` | `~/Library/WebKit/com.easuly.deskmate` | `~/.local/share/com.easuly.deskmate` |
+| Window position and cache, if present | `%APPDATA%\com.easuly.deskmate` | `~/Library/Application Support/com.easuly.deskmate`, `~/Library/Caches/com.easuly.deskmate` | `~/.config/com.easuly.deskmate`, `~/.cache/com.easuly.deskmate` |
+| The app | `CoffeeMate.exe` | `CoffeeMate.app` | the `.AppImage` file |
 
 Exported `.coffeemate` files must be deleted separately from wherever you saved them.
 
