@@ -1,45 +1,119 @@
-# GitHub의 Windows 서버에서 CoffeeMate.exe(단일 실행 파일)를 빌드
+# GitHub 서버에서 Windows(exe) · 리눅스(AppImage) · 맥(dmg) 파일을 빌드.
+# main에 푸시하면 셋이 모두 성공했을 때만 한 번에 릴리스 (일부만 올라가면 나머지 OS의 자동 업데이트가 실패하므로)
+# 다른 브랜치에서 직접 실행하면 빌드와 실행 확인만 하고 릴리스하지 않음
 name: build-exe
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
+env:
+  VERSION: 0.4.${{ github.run_number }}
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, file: CoffeeMate.exe }
+          # 오래된 배포판에서도 켜지게 일부러 낮은 버전에서 빌드
+          - { os: ubuntu-22.04, name: linux, file: CoffeeMate-linux-x86_64.AppImage }
+          - { os: macos-latest, name: mac, file: CoffeeMate-mac.dmg }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'mac' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - name: Set version (0.4.빌드번호)
-        shell: pwsh
         run: |
-          $v = "0.4.${{ github.run_number }}"
-          $c = Get-Content src-tauri/Cargo.toml -Raw
-          $c = [regex]::Replace($c, '(?m)^version = "[^"]*"', "version = `"$v`"")
-          Set-Content src-tauri/Cargo.toml $c -NoNewline
-          $t = Get-Content src-tauri/tauri.conf.json -Raw
-          $t = [regex]::Replace($t, '"version": "[^"]*"', "`"version`": `"$v`"")
-          Set-Content src-tauri/tauri.conf.json $t -NoNewline
-          if (-not (Select-String -Path src-tauri/Cargo.toml -Pattern "version = `"$v`"" -Quiet)) { throw "Cargo.toml 버전 변경 실패" }
-          if (-not (Select-String -Path src-tauri/tauri.conf.json -Pattern "`"version`": `"$v`"" -Quiet)) { throw "tauri.conf.json 버전 변경 실패" }
-          "VERSION=$v" >> $env:GITHUB_ENV
-      - name: Build
-        working-directory: src-tauri
-        run: cargo build --release
+          perl -pi -e 's/^version = "[^"]*"/version = "$ENV{VERSION}"/' src-tauri/Cargo.toml
+          perl -pi -e 's/"version": "[^"]*"/"version": "$ENV{VERSION}"/' src-tauri/tauri.conf.json
+          grep -q "^version = \"$VERSION\"" src-tauri/Cargo.toml
+          grep -q "\"version\": \"$VERSION\"" src-tauri/tauri.conf.json
+          mkdir -p dist
+
+      - name: Build (Windows)
+        if: matrix.name == 'windows'
+        run: |
+          (cd src-tauri && cargo build --release)
+          cp src-tauri/target/release/CoffeeMate.exe dist/
+
+      - name: Build (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev patchelf file libfuse2 xvfb xdotool openbox
+          npx --yes @tauri-apps/cli@2 build --bundles appimage
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist/${{ matrix.file }}
+      - name: Smoke test (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          chmod +x dist/${{ matrix.file }}
+          export DISPLAY=:9
+          Xvfb :9 -screen 0 1280x800x24 & sleep 2
+          openbox & sleep 1
+          dbus-run-session -- dist/${{ matrix.file }} & sleep 20
+          xdotool search --name '^CoffeeMate$' getwindowgeometry
+          pgrep -x CoffeeMate
+
+      - name: Build (Mac)
+        if: matrix.name == 'mac'
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles app --target universal-apple-darwin
+          mkdir stage
+          ditto src-tauri/target/universal-apple-darwin/release/bundle/macos/CoffeeMate.app stage/CoffeeMate.app
+          ln -s /Applications stage/Applications
+          codesign --verify --deep --strict stage/CoffeeMate.app
+          lipo -archs stage/CoffeeMate.app/Contents/MacOS/CoffeeMate
+          hdiutil create -volname CoffeeMate -srcfolder stage -format UDZO -ov dist/${{ matrix.file }}
+      - name: Smoke test (Mac)
+        if: matrix.name == 'mac'
+        run: |
+          mkdir mnt && hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mnt" dist/${{ matrix.file }}
+          ditto mnt/CoffeeMate.app /Applications/CoffeeMate.app
+          hdiutil detach mnt
+          open /Applications/CoffeeMate.app
+          sleep 15
+          pgrep -x CoffeeMate
+
       - uses: actions/upload-artifact@v4
         with:
-          name: CoffeeMate
-          path: src-tauri/target/release/CoffeeMate.exe
+          name: CoffeeMate-${{ matrix.name }}
+          path: dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
           name: CoffeeMate v${{ env.VERSION }}
-          body: CoffeeMate.exe 하나만 받아서 실행하면 돼요. (Windows 10/11)
-          files: src-tauri/target/release/CoffeeMate.exe
+          target_commitish: ${{ github.sha }}
+          body: |
+            | 운영체제 | 받을 파일 |
+            |---|---|
+            | Windows 10/11 | `CoffeeMate.exe` 받아서 실행 |
+            | 맥 (macOS 12 이상) | `CoffeeMate-mac.dmg` 열어서 응용 프로그램 폴더로 옮기기 |
+            | 리눅스 (x86_64) | `CoffeeMate-linux-x86_64.AppImage` 받아서 실행 권한 주고 실행 |
+
+            처음 켤 때 경고가 뜨면 [내려받기 안내](https://github.com/Easuly/CoffeeMate#내려받기)를 봐 주세요.
+          files: dist/*
+          fail_on_unmatched_files: true
           make_latest: true

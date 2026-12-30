@@ -2,7 +2,7 @@
 import * as E from "./engine.js";
 import { enhanceWithLocalAI, releaseLocalAI } from "./localai.js";
 import { saliency, alreadyCut } from "./cutout.js";
-import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink, getBuddies, setBuddies, MAX_BUDDIES } from "./store.js";
+import { loadConfig, saveConfig, updateConfig, saveCharacter, saveRig, saveSource, loadSource, saveCanvas, loadCanvas, clearCharacter, loadCharacter, channel, tauri, invoke, listLibrary, saveToLibrary, loadFromLibrary, deleteFromLibrary, renameInLibrary, exportCharacter, importCharacterFile, currentLibraryId, forgetLibraryLink, getBuddies, setBuddies, MAX_BUDDIES, OS } from "./store.js";
 import { openMaskEditor } from "./maskeditor.js";
 import { BUBBLE_FONTS, BUBBLE_ANIMS, applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 import { workStatus, todayEnd, fmtOffset, COMMENTS } from "./status.js";
@@ -426,7 +426,7 @@ async function renderLibrary() {
           if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = "덮어쓰기?"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "⟳"; }, 3000); return; }
           await saveToLibrary(it.name, it.id); libCurrent = it.id; $("libNote").textContent = `'${it.name}'을(를) 지금 캐릭터로 덮어썼어요.`;
         } else if (a === "export") {
-          downloadBlob(await exportCharacter(it.id, it.name), `${it.name}.coffeemate`); $("libNote").textContent = `'${it.name}.coffeemate' 파일로 내보냈어요 (다운로드 폴더).`;
+          const path = await downloadBlob(await exportCharacter(it.id, it.name), `${it.name}.coffeemate`); $("libNote").textContent = `'${path ? path.split("/").pop() : it.name + ".coffeemate"}' 파일로 내보냈어요 (다운로드 폴더).`;
         } else if (a === "del") {
           const btn = e.target.closest("button");
           if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = "삭제?"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "🗑"; }, 3000); return; }
@@ -439,9 +439,12 @@ async function renderLibrary() {
     box.appendChild(el);
   }
 }
-function downloadBlob(blob, name) {
+/** 파일로 저장. 반환: 저장한 경로 (브라우저가 내려받게 한 경우는 "") */
+async function downloadBlob(blob, name) {
+  if (tauri && OS !== "windows") return invoke("save_download", { name, text: await blob.text() });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name.replace(/[\\/:*?"<>|]/g, "_");
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return "";
 }
 $("libSave").onclick = async () => {
   try {
@@ -837,7 +840,8 @@ $("btnOnline").onclick = async () => {
   catch (e) { $("rigInfo").textContent = "온라인 AI 실패: " + e.message; } finally { busy(false); }
 };
 
-// Windows 시작 시 자동 실행 (exe에서만)
+// 컴퓨터를 켤 때 자동 실행 (앱에서만)
+if (OS !== "windows") $("autostartText").textContent = "컴퓨터 켤 때 자동 실행";
 if (tauri) {
   invoke("autostart_get").then(v => { $("autostart").checked = !!v; }).catch(() => {});
   $("autostart").onchange = async e => {

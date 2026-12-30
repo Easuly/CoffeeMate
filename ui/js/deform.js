@@ -313,8 +313,10 @@ let GL = null;
 function initGL() {
   if (GL !== null) return GL;
   try {
-    const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(4, 4) : document.createElement("canvas");
-    const gl = c.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    const opt = { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true };
+    let c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(4, 4) : document.createElement("canvas");
+    let gl = c.getContext("webgl", opt);
+    if (!gl) { c = document.createElement("canvas"); gl = c.getContext("webgl", opt); }   // 조금 옛날 맥: OffscreenCanvas는 있는데 WebGL은 안 됨
     if (!gl) return (GL = false);
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     const prog = gl.createProgram();

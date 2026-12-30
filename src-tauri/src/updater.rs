@@ -1,8 +1,16 @@
-//! 자동 업데이트: GitHub Releases의 최신 CoffeeMate.exe를 받아 실행 파일을 바꿔 끼우고 다시 켬.
-//! (설치형이 아닌 exe 하나짜리라 Tauri 기본 업데이터 대신 직접 구현)
-use std::{fs, io::Read, path::PathBuf, time::Duration};
+//! 자동 업데이트: GitHub Releases에서 이 운영체제용 파일을 받아 지금 앱과 바꿔 끼우고 다시 켬.
+//! (설치형이 아닌 파일 하나짜리라 Tauri 기본 업데이터 대신 직접 구현)
+//! Windows = CoffeeMate.exe, 리눅스 = AppImage, 맥 = dmg 안의 CoffeeMate.app
+use std::{fs, io::Read, path::{Path, PathBuf}, time::Duration};
 
 pub const REPO: &str = "Easuly/CoffeeMate";
+
+#[cfg(windows)]
+const ASSET: &str = "CoffeeMate.exe";
+#[cfg(target_os = "macos")]
+const ASSET: &str = "CoffeeMate-mac.dmg";
+#[cfg(all(unix, not(target_os = "macos")))]
+const ASSET: &str = "CoffeeMate-linux-x86_64.AppImage";
 
 pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -37,14 +45,12 @@ pub fn check() -> Result<Option<Release>, String> {
     if !is_newer(&tag, current()) {
         return Ok(None);
     }
+    // 지금 자리에서 바꿔 끼울 수 없으면 받기 전에 알려줌
+    target()?;
     let asset = body["assets"]
         .as_array()
-        .and_then(|a| {
-            a.iter()
-                .find(|x| x["name"] == "CoffeeMate.exe")
-                .or_else(|| a.iter().find(|x| x["name"] == "DeskMate.exe"))
-        })
-        .ok_or("릴리스에 CoffeeMate.exe가 없어요")?;
+        .and_then(|a| a.iter().find(|x| x["name"] == ASSET))
+        .ok_or(format!("릴리스에 {ASSET}가 없어요"))?;
     let url = asset["browser_download_url"].as_str().ok_or("다운로드 주소 없음")?.to_string();
     // 우리 저장소의 릴리스 파일만 받음 (엉뚱한 주소에서 실행 파일을 받지 않게)
     if !url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) {
@@ -54,26 +60,10 @@ pub fn check() -> Result<Option<Release>, String> {
     Ok(Some(Release { version: tag.trim_start_matches('v').to_string(), url, sha256 }))
 }
 
-fn exe_paths() -> Result<(PathBuf, PathBuf, PathBuf), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or("실행 폴더를 찾을 수 없어요")?.to_path_buf();
-    // 사용자가 파일 이름을 바꿔 둬도 그 이름 그대로 교체
-    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("CoffeeMate").to_string();
-    Ok((exe.clone(), dir.join(format!("{stem}.new.exe")), dir.join(format!("{stem}.old.exe"))))
-}
-
-/// 지난 업데이트 때 남은 옛 실행 파일 정리
-pub fn cleanup() {
-    if let Ok((_, new, old)) = exe_paths() {
-        let _ = fs::remove_file(old);
-        let _ = fs::remove_file(new);
-    }
-}
-
-/// 새 exe 내려받기 → 현재 exe와 교체 → 2초 뒤 새 버전 실행 예약 (호출한 쪽에서 바로 종료해야 함)
+/// 새 파일 내려받아 확인 → 지금 앱과 교체 → 2초 뒤 새 버전 실행 예약 (호출한 쪽에서 바로 종료해야 함)
 /// on_progress: 다운로드 진행률(0~100)
 pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
-    let (exe, new, old) = exe_paths()?;
+    let target = target()?;
     let resp = ureq::get(&rel.url)
         .set("User-Agent", "CoffeeMate-updater")
         .timeout(Duration::from_secs(300))
@@ -98,8 +88,7 @@ pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
             }
         }
     }
-    // 받은 파일이 Windows 실행 파일인지 확인 (MZ 헤더)
-    if bytes.len() < 1_000_000 || &bytes[..2] != b"MZ" {
+    if bytes.len() < 1_000_000 || !looks_right(&bytes) {
         return Err("받은 파일이 올바른 실행 파일이 아니에요".into());
     }
     // 받은 파일이 GitHub에 올라간 것과 똑같은지(깨지거나 바뀌지 않았는지) 지문으로 확인
@@ -110,19 +99,41 @@ pub fn apply(rel: &Release, on_progress: impl Fn(u8)) -> Result<(), String> {
             return Err("받은 파일이 손상됐어요 (지문 불일치)".into());
         }
     }
-    fs::write(&new, &bytes).map_err(|e| format!("저장 실패(폴더 쓰기 권한 확인): {e}"))?;
-    let _ = fs::remove_file(&old);
-    // 실행 중인 exe도 이름 바꾸기는 가능 → 옛 파일을 비키고 새 파일을 그 자리에
-    fs::rename(&exe, &old).map_err(|e| format!("교체 실패: {e}"))?;
-    if let Err(e) = fs::rename(&new, &exe) {
-        let _ = fs::rename(&old, &exe); // 원상 복구
-        return Err(format!("교체 실패: {e}"));
-    }
-    relaunch(&exe)
+    install(&target, &bytes)?;
+    relaunch(&target)
+}
+
+// ───────────── Windows: exe 하나 ─────────────
+
+/// 바꿔 끼울 대상. 사용자가 파일 이름을 바꿔 둬도 그 이름 그대로 교체
+#[cfg(windows)]
+fn target() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
-fn relaunch(exe: &PathBuf) -> Result<(), String> {
+fn side_paths(exe: &Path) -> (PathBuf, PathBuf) {
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("CoffeeMate");
+    (exe.with_file_name(format!("{stem}.new.exe")), exe.with_file_name(format!("{stem}.old.exe")))
+}
+
+/// MZ 헤더
+#[cfg(windows)]
+fn looks_right(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"MZ")
+}
+
+#[cfg(windows)]
+fn install(exe: &Path, bytes: &[u8]) -> Result<(), String> {
+    let (new, old) = side_paths(exe);
+    fs::write(&new, bytes).map_err(|e| format!("저장 실패(폴더 쓰기 권한 확인): {e}"))?;
+    let _ = fs::remove_file(&old);
+    // 실행 중인 exe도 이름 바꾸기는 가능 → 옛 파일을 비키고 새 파일을 그 자리에
+    swap(exe, &new, &old)
+}
+
+#[cfg(windows)]
+fn relaunch(exe: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // 지금 프로세스가 완전히 끝난 뒤(중복 실행 방지에 안 걸리게) 새 버전 실행
@@ -135,18 +146,157 @@ fn relaunch(exe: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
-fn relaunch(exe: &PathBuf) -> Result<(), String> {
+// ───────────── 리눅스: AppImage 하나 ─────────────
+
+/// 실행 중인 AppImage 파일. AppImage로 켠 게 아니면(직접 빌드 등) 바꿔 끼우지 않음
+#[cfg(all(unix, not(target_os = "macos")))]
+fn target() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (file, mount) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"));
+    // 다른 AppImage 안에서 켜졌을 때 그 프로그램을 덮어쓰지 않게, 정말 우리가 들어 있는 것인지 확인
+    match (file, mount) {
+        (Some(f), Some(m)) if exe.starts_with(&m) => Ok(f.into()),
+        _ => Err("AppImage로 실행했을 때만 업데이트할 수 있어요".into()),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn side_paths(file: &Path) -> (PathBuf, PathBuf) {
+    let name = file.file_name().and_then(|s| s.to_str()).unwrap_or("CoffeeMate.AppImage");
+    (file.with_file_name(format!(".{name}.new")), file.with_file_name(format!(".{name}.old")))
+}
+
+/// ELF 헤더 + AppImage 표시
+#[cfg(all(unix, not(target_os = "macos")))]
+fn looks_right(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x7fELF") && bytes[8..11] == *b"AI\x02"
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn install(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let (new, old) = side_paths(file);
+    fs::write(&new, bytes)
+        .and_then(|_| fs::set_permissions(&new, fs::Permissions::from_mode(0o755)))
+        .map_err(|e| format!("저장 실패(폴더 쓰기 권한 확인): {e}"))?;
+    swap(file, &new, &old)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn relaunch(file: &Path) -> Result<(), String> {
     std::process::Command::new("sh")
-        .args(["-c", &format!("sleep 2; \"{}\" --updated &", exe.display())])
+        .args(["-c", "sleep 2; exec \"$0\" --updated"])
+        .arg(file)
+        // 옛 AppImage가 풀린 폴더를 가리키는 값이 새 앱에 섞이지 않게
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE")
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("다시 실행 실패: {e}"))?;
     Ok(())
+}
+
+// ───────────── 맥: CoffeeMate.app 폴더 ─────────────
+
+/// 실행 중인 .app 폴더. 다운로드 폴더나 dmg에서 바로 켜면 맥이 읽기 전용 자리에서 돌려서 바꿀 수 없음
+#[cfg(target_os = "macos")]
+fn target() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|x| x == "app"))
+        .ok_or("CoffeeMate.app으로 실행했을 때만 업데이트할 수 있어요")?;
+    if app.starts_with("/Volumes") || app.components().any(|c| c.as_os_str() == "AppTranslocation") {
+        return Err("CoffeeMate를 응용 프로그램 폴더로 옮긴 뒤 다시 켜면 업데이트할 수 있어요".into());
+    }
+    Ok(app.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn side_paths(app: &Path) -> (PathBuf, PathBuf) {
+    (app.with_file_name(".CoffeeMate.new.app"), app.with_file_name(".CoffeeMate.old.app"))
+}
+
+/// dmg 끝에 붙는 표시(koly)
+#[cfg(target_os = "macos")]
+fn looks_right(bytes: &[u8]) -> bool {
+    bytes.len() > 512 && bytes[bytes.len() - 512..].starts_with(b"koly")
+}
+
+#[cfg(target_os = "macos")]
+fn install(app: &Path, bytes: &[u8]) -> Result<(), String> {
+    let run = |cmd: &str, args: &[&std::ffi::OsStr]| -> Result<(), String> {
+        let out = std::process::Command::new(cmd).args(args).output().map_err(|e| format!("{cmd}: {e}"))?;
+        if out.status.success() { Ok(()) } else { Err(format!("{cmd}: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+    };
+    let (new, old) = side_paths(app);
+    let tmp = std::env::temp_dir().join(format!("coffeemate-update-{}", std::process::id()));
+    let (dmg, mount) = (tmp.join("CoffeeMate.dmg"), tmp.join("mount"));
+    let staged = (|| {
+        fs::create_dir_all(&mount).and_then(|_| fs::write(&dmg, bytes)).map_err(|e| format!("저장 실패: {e}"))?;
+        run("/usr/bin/hdiutil", &["attach".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), dmg.as_os_str()])?;
+        let _ = fs::remove_dir_all(&new);
+        let copied = run("/usr/bin/ditto", &[mount.join("CoffeeMate.app").as_os_str(), new.as_os_str()]);
+        let _ = run("/usr/bin/hdiutil", &["detach".as_ref(), "-force".as_ref(), mount.as_os_str()]);
+        copied.map_err(|e| format!("저장 실패(폴더 쓰기 권한 확인): {e}"))
+    })();
+    let _ = fs::remove_file(&dmg);
+    let _ = fs::remove_dir(&mount);
+    let _ = fs::remove_dir(&tmp);
+    staged?;
+    let _ = fs::remove_dir_all(&old);
+    swap(app, &new, &old)
+}
+
+#[cfg(target_os = "macos")]
+fn relaunch(app: &Path) -> Result<(), String> {
+    std::process::Command::new("/bin/sh")
+        .args(["-c", "sleep 2; exec /usr/bin/open -n \"$0\" --args --updated"])
+        .arg(app)
+        .spawn()
+        .map_err(|e| format!("다시 실행 실패: {e}"))?;
+    Ok(())
+}
+
+// ───────────── 공통 ─────────────
+
+/// 지금 것을 옆으로 비키고 새것을 그 자리에. 실패하면 원상 복구
+fn swap(cur: &Path, new: &Path, old: &Path) -> Result<(), String> {
+    fs::rename(cur, old).map_err(|e| format!("교체 실패: {e}"))?;
+    if let Err(e) = fs::rename(new, cur) {
+        let _ = fs::rename(old, cur);
+        return Err(format!("교체 실패: {e}"));
+    }
+    Ok(())
+}
+
+/// 지난 업데이트 때 남은 옛 파일 정리
+pub fn cleanup() {
+    let Ok(t) = target() else { return };
+    let (new, old) = side_paths(&t);
+    for p in [new, old] {
+        let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) };
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn swap_replaces_and_recovers() {
+        let d = std::env::temp_dir().join(format!("cm-swap-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let (cur, new, old) = (d.join("a"), d.join("a.new"), d.join("a.old"));
+        fs::write(&cur, "1").unwrap();
+        fs::write(&new, "2").unwrap();
+        swap(&cur, &new, &old).unwrap();
+        assert_eq!(fs::read_to_string(&cur).unwrap(), "2");
+        assert_eq!(fs::read_to_string(&old).unwrap(), "1");
+        // 새 파일이 없으면 원래 것이 그대로 남아야 함
+        assert!(swap(&cur, &new, &old).is_err());
+        assert_eq!(fs::read_to_string(&cur).unwrap(), "2");
+        fs::remove_dir_all(&d).unwrap();
+    }
     #[test]
     fn version_compare() {
         assert!(is_newer("v0.3.12", "0.3.9"));

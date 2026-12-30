@@ -17,7 +17,8 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# macos-private-api: 맥에서 창 배경을 투명하게 하는 데 필요 (다른 OS에는 영향 없음)
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
@@ -25,6 +26,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 
 [profile.release]
 opt-level = "s"

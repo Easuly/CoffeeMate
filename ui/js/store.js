@@ -220,6 +220,8 @@ export async function loadCharacter() {
   } catch { return null; }
 }
 
+// ── 운영체제 ("mac" | "linux" | "windows") ──
+export const OS = /Mac/.test(navigator.userAgent) ? "mac" : /Linux|X11/.test(navigator.userAgent) ? "linux" : "windows";
 // ── Tauri 연결 (브라우저에서 열면 없음) ──
 export const tauri = window.__TAURI__ || null;
 export const currentWindow = () => tauri?.window?.getCurrentWindow?.() || null;

@@ -206,7 +206,7 @@ export const SETTINGS_HTML = `
         <label class="sw"><input type="checkbox" data-cfg="touch"><span></span>만지면 반응하기 <small>볼·배 잡아당기기, 귀·꼬리·머리 톡 건드리기 (눈 깜빡임은 부위 인식 탭)</small></label>
         <label class="sw"><input type="checkbox" data-cfg="always_on_top"><span></span>항상 다른 창 위에</label>
         <label class="sw"><input type="checkbox" data-cfg="locked"><span></span>위치 잠금 <small>드래그로 안 움직이게</small></label>
-        <label class="sw" id="autostartRow"><input type="checkbox" id="autostart"><span></span>Windows 시작할 때 자동 실행</label>
+        <label class="sw" id="autostartRow"><input type="checkbox" id="autostart"><span></span><i id="autostartText" style="font-style:normal">Windows 시작할 때 자동 실행</i></label>
         <p class="note">캐릭터 조작: 드래그 = 이동 · 클릭 = 한마디 · 더블클릭 = 포즈 바꾸기 · 우클릭 = 메뉴</p>
       </div>
     </section>

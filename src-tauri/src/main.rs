@@ -55,6 +55,51 @@ fn run_update(app: &AppHandle) -> String {
     result
 }
 
+/// 리눅스: 마우스가 닿는 영역을 캐릭터 모양 사각형들로 정함. 나머지는 클릭이 뒤 창으로 통과.
+/// (Wayland에서는 창 밖의 커서 위치를 알 수 없어서, Windows처럼 '무시 켰다 끄기'를 하면 다시 못 켜고 갇힘)
+#[tauri::command]
+fn set_hit_region(window: tauri::WebviewWindow, rects: Vec<[i32; 4]>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let w = window.clone();
+        window
+            .run_on_main_thread(move || {
+                use gtk::{cairo::{RectangleInt, Region}, prelude::*};
+                let Some(gdk) = w.gtk_window().ok().and_then(|g| g.window()) else { return };
+                let rects: Vec<_> = rects.iter().map(|r| RectangleInt::new(r[0], r[1], r[2], r[3])).collect();
+                gdk.input_shape_combine_region(&Region::create_rectangles(&rects), 0, 0);
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, rects);
+    Ok(())
+}
+
+/// 캐릭터 파일을 다운로드 폴더에 저장하고 저장한 경로를 돌려줌
+/// (맥·리눅스의 웹뷰는 페이지에서 만든 파일을 내려받지 못함)
+#[tauri::command]
+async fn save_download(app: AppHandle, name: String, text: String) -> Result<String, String> {
+    let dir = app.path().download_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Downloads"))).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name: String = name.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let name = name.trim_start_matches('.');
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, "coffeemate"));
+    for n in 1..1000 {
+        let path = dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") });
+        // 이미 있는 파일은 덮어쓰지 않음
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("같은 이름의 파일이 너무 많아요".into())
+}
+
 /// 앱 정보 (버전, 방금 업데이트됐는지)
 #[tauri::command]
 fn app_info() -> serde_json::Value {
@@ -124,6 +169,7 @@ async fn open_buddy(app: AppHandle, id: String) -> Result<(), String> {
         .maximizable(false)
         .shadow(false)
         .focused(false)
+        .accept_first_mouse(true)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -136,7 +182,7 @@ async fn close_buddy(app: AppHandle, id: String) {
     }
 }
 
-/// Windows 시작 시 자동 실행 여부
+/// 컴퓨터를 켤 때 자동 실행 여부
 #[tauri::command]
 fn autostart_get(app: AppHandle) -> bool {
     use tauri_plugin_autostart::ManagerExt;
@@ -158,7 +204,54 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// 창을 옮기면 잠시 뒤 위치를 저장. 맥·리눅스는 로그아웃할 때 앱을 바로 끝내서 종료 시점 저장만으로는 위치를 잃음
+fn save_position_after_move(app: &AppHandle) {
+    use tauri_plugin_window_state::AppHandleExt;
+    if cfg!(windows) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let read = |app: &AppHandle| -> Vec<(String, i32, i32)> {
+            let mut v: Vec<_> = app
+                .webview_windows()
+                .into_iter()
+                .filter(|(k, _)| k != "settings")
+                .filter_map(|(k, w)| w.outer_position().ok().map(|p| (k, p.x, p.y)))
+                .collect();
+            v.sort();
+            v
+        };
+        std::thread::sleep(Duration::from_secs(5));
+        let mut last = read(&app);
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let now = read(&app);
+            if now != last {
+                last = now;
+                let _ = app.save_window_state(StateFlags::POSITION);
+            }
+        }
+    });
+}
+
+/// 리눅스: GTK가 켜지기 전에 정해야 하는 환경 설정
+#[cfg(target_os = "linux")]
+fn linux_env() {
+    let unset = |k: &str| std::env::var_os(k).is_none();
+    // Wayland는 앱이 창 위치나 '항상 위'를 정할 수 없음 → XWayland가 있으면 X11 방식으로 실행
+    if unset("GDK_BACKEND") && !unset("DISPLAY") {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
+    // NVIDIA 드라이버에서 창이 하얗게 비거나 꺼지는 WebKitGTK 문제 피하기
+    if unset("WEBKIT_DISABLE_DMABUF_RENDERER") && std::path::Path::new("/proc/driver/nvidia/version").exists() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    linux_env();
     tauri::Builder::default()
         // 두 번 실행하면 캐릭터를 하나 더 띄우지 않고 설정 창을 엶
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -179,7 +272,11 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            // 맥: Dock에 아이콘을 띄우지 않음 (Windows의 작업 표시줄 숨김과 같은 역할)
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             updater::cleanup();
+            save_position_after_move(app.handle());
             // 새 버전 확인 (디버그 빌드에서는 안 함):
             // 켜고 1분 뒤 → 없으면 10분 뒤 → 30분 뒤 → 1시간 뒤 → 그래도 없으면 그날은 끝, 날이 바뀌면 다시.
             // (새 버전이 있으면 그 자리에서 교체하고 다시 켜지므로 처음부터 다시 시작됨. 수동 확인은 언제나 가능)
@@ -207,7 +304,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_settings, open_buddy, close_buddy, quit_app, autostart_get, autostart_set, app_info, check_update])
+        .invoke_handler(tauri::generate_handler![open_settings, open_buddy, close_buddy, quit_app, autostart_get, autostart_set, app_info, check_update, set_hit_region, save_download])
         .run(tauri::generate_context!())
         .expect("CoffeeMate 실행 오류");
 }

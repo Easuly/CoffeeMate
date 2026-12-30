@@ -1,6 +1,6 @@
 // 화면에 떠 있는 캐릭터 창
 import { Puppet, POSE_KEYS, POSE_LABEL } from "./engine.js";
-import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke, listLibrary, loadFromLibrary, loadLibraryCharacter, getBuddies, setBuddies } from "./store.js";
+import { loadConfig, updateConfig, loadCharacter, channel, tauri, currentWindow, invoke, listLibrary, loadFromLibrary, loadLibraryCharacter, getBuddies, setBuddies, OS } from "./store.js";
 import { workStatus as baseStatus, COMMENTS, pickPose, pick, todayEnd, fmtOffset } from "./status.js";
 import { applyBubbleStyle, BUBBLE_ANIM_CSS } from "./bubblestyle.js";
 document.head.appendChild(Object.assign(document.createElement("style"), { textContent: BUBBLE_ANIM_CSS }));
@@ -61,7 +61,10 @@ async function placeFirstTime() {
       const sf = mon.scaleFactor, S = cfg.size;
       const W = Math.max(S + 40, 240) * sf, H = (BUBBLE_ROOM + S + TAG_ROOM) * sf;
       const nth = buddyId ? Math.max(0, getBuddies().indexOf(buddyId)) + 1 : 0;   // 친구는 왼쪽으로 한 칸씩
-      const x = Math.max(mon.position.x, mon.position.x + mon.size.width - W - 24 * sf - nth * (W * 0.8)), y = mon.position.y + mon.size.height - H - 56 * sf;
+      const x = Math.max(mon.position.x, mon.position.x + mon.size.width - W - 24 * sf - nth * (W * 0.8));
+      // 맥·리눅스는 Dock/패널 크기가 제각각이라 그걸 뺀 영역의 바닥에 맞춤
+      const wa = OS !== "windows" && mon.workArea;
+      const y = wa ? wa.position.y + wa.size.height - H - 8 * sf : mon.position.y + mon.size.height - H - 56 * sf;
       await w.setPosition(new tauri.dpi.PhysicalPosition(Math.round(x), Math.round(y)));
     }
   } catch { /* 기본 위치 유지 */ }
@@ -261,13 +264,52 @@ function setHit(v, z = "") {
   if (zone === "tag" && puppet) tag.classList.add("adjusting"); else tag.classList.remove("adjusting");
   refreshText();
 }
-if (tauri) {
+if (tauri && OS === "linux") {
+  // 리눅스: 캐릭터·태그·말풍선 모양만 마우스를 받게 창 모양을 정해 둠 → 그 위에서만 마우스 이벤트가 옴
+  let sent = "";
+  const small = document.createElement("canvas"), sg = small.getContext("2d", { willReadFrequently: true }), CELL = 5;
+  const rectOf = (el, pad = 0) => { const r = el.getBoundingClientRect(); return r.width ? [Math.floor(r.left - pad), Math.floor(r.top - pad), Math.ceil(r.width + pad * 2), Math.ceil(r.height + pad * 2)] : null; };
+  const region = () => {
+    if (down || updatingText) return [[0, 0, innerWidth, innerHeight]];   // 잡아당기는 동안엔 창 전체
+    if (!puppet) return [rectOf($("stage")), rectOf(bubble)].filter(Boolean);
+    const out = [];
+    if (tag.style.display !== "none") out.push(rectOf(tag, 2));
+    if (bubble.classList.contains("show")) out.push(rectOf(bubble));
+    // 캐릭터: 작게 줄인 그림에서 칠해진 칸을 가로줄 단위로 묶음
+    const r = cv.getBoundingClientRect(), n = Math.ceil(r.width / CELL);
+    if (small.width !== n) small.width = small.height = n;
+    sg.clearRect(0, 0, n, n); sg.drawImage(cv, 0, 0, n, n);
+    const d = sg.getImageData(0, 0, n, n).data;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (d[(y * n + x) * 4 + 3] <= 10) continue;
+      const x0 = x; while (x < n && d[(y * n + x) * 4 + 3] > 10) x++;
+      out.push([Math.floor(r.left + x0 * CELL), Math.floor(r.top + y * CELL), (x - x0) * CELL + 1, CELL + 1]);
+    }
+    return out.filter(Boolean);
+  };
+  const sync = () => {
+    try {
+      const rects = region(), key = JSON.stringify(rects);
+      if (key !== sent) { sent = key; invoke("set_hit_region", { rects }).catch(() => { sent = ""; }); }
+    } catch { /* 다음 번에 다시 */ }
+    setTimeout(sync, hit || down ? 80 : 250);
+  };
+  sync();
+  addEventListener("mousemove", e => { const z = updatingText ? "char" : hitTest(e.clientX, e.clientY); setHit(!!z, z); });
+} else if (tauri) {
   // 창이 클릭을 무시하는 동안엔 마우스 이벤트가 안 오므로, 커서 위치를 직접 확인
   const win = currentWindow();
+  // 맥은 커서 위치를 주 모니터 배율로, 창 위치를 그 창이 있는 모니터 배율로 알려줌 (레티나 + 외장 모니터면 서로 다름)
+  let mainSf = 0, mainAt = -1e9;
+  const cursorScale = async sf => {
+    if (OS !== "mac") return sf;
+    if (performance.now() - mainAt > 5000) { mainAt = performance.now(); mainSf = (await tauri.window.primaryMonitor())?.scaleFactor || sf; }
+    return mainSf || sf;
+  };
   const poll = async () => {
     try {
       const [cur, pos, sf] = await Promise.all([tauri.window.cursorPosition(), win.outerPosition(), win.scaleFactor()]);
-      const x = (cur.x - pos.x) / sf, y = (cur.y - pos.y) / sf;
+      const csf = await cursorScale(sf), x = cur.x / csf - pos.x / sf, y = cur.y / csf - pos.y / sf;
       const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
       const z = inside && !updatingText ? hitTest(x, y) : (updatingText && inside ? "char" : "");
       // 눌린 상태가 남아 있어도 커서가 창 밖에 오래 있으면 끝난 것으로 봄 (호버가 안 닫히던 문제)
@@ -294,7 +336,7 @@ function openSettings() {
 function setSize(v) { cfg = updateConfig(c => { c.size = Math.max(80, Math.min(400, Math.round(v))); }); applyConfig(); }
 // Ctrl + 휠: 캐릭터 위에서 크기 바로 조절
 window.addEventListener("wheel", e => {
-  if (!e.ctrlKey || !(zone === "char" || zone === "tag")) return;
+  if (!(e.ctrlKey || e.metaKey) || !(zone === "char" || zone === "tag")) return;
   e.preventDefault();
   setSize((cfg.size || 150) + (e.deltaY < 0 ? 10 : -10));
   showBubble(`크기 ${cfg.size}`, 1.2);
