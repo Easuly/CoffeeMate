@@ -15,7 +15,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: windows-latest, name: windows, file: CoffeeMate.exe }
           - { os: macos-latest, name: mac, file: CoffeeMate-mac.dmg }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -86,7 +85,7 @@ jobs:
         run: |
           brew install -q cliclick >/dev/null 2>&1 || true
           sleep 20; mkdir shots
-          read X Y < <(grep -h POS ~/Downloads/probe-mate*.txt | tail -1 | cut -d' ' -f2-); echo "char $X $Y"
+          read X Y < <(grep -h POS ~/Downloads/probe-mate*.txt | tail -1 | cut -d' ' -f2-); Y=$((Y+35)); echo "char $X $Y"; defaults read /Applications/CoffeeMate.app/Contents/Info LSUIElement
           screencapture -x shots/1.png
           cliclick m:$X,$Y; sleep 2; screencapture -x shots/2.png
           cliclick c:$X,$Y; sleep 1
