@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.x - 2026-12-30
+
+- macOS version: a universal app (Apple silicon and Intel, macOS 12 or later) in `CoffeeMate-mac.dmg`. It stays out of the Dock. It is not notarized by Apple, so the first start needs "Open Anyway" in System Settings.
+- Linux version: a single x86_64 AppImage. Only the shape of the character, tag and bubble takes the mouse, everything else passes clicks through, also under XWayland.
+- Automatic updates work on all three systems. A release is only published when all three builds and start-up checks succeed.
+- On macOS and Linux, exported characters are written to the Downloads folder, and the window position is saved shortly after moving, not only on quit.
+
 ## 0.4.x - 2026-12-27
 
 - Painting over ears and tails works. A tail or ear used to take back its whole color area after every stroke, so other parts painted on top disappeared. What you paint now stays. A roughly painted tail or ear is still filled in once, right after the stroke.

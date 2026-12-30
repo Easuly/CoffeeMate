@@ -13,7 +13,14 @@ body:
     attributes:
       label: 앱 버전
       description: 설정 창에 표시됩니다.
-      placeholder: v0.4.35
+      placeholder: v0.4.40
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 운영체제
+      options: [Windows, macOS, Linux]
     validations:
       required: true
   - type: textarea

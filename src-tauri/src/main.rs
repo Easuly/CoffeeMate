@@ -133,6 +133,8 @@ fn show_settings(app: &AppHandle) -> Result<(), String> {
         .maximizable(false)
         // 불투명 창 + CSS 배경: 아크릴은 창 크기를 키우면 예전 크기만큼만 칠해지는 문제가 있어서 뺌
         .background_color(Color(18, 20, 27, 255))
+        // 그림 파일을 설정 창에 끌어다 놓는 것은 화면(HTML) 쪽에서 직접 받음
+        .disable_drag_drop_handler()
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())

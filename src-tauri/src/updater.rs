@@ -184,8 +184,18 @@ fn install(file: &Path, bytes: &[u8]) -> Result<(), String> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn relaunch(file: &Path) -> Result<(), String> {
-    std::process::Command::new("sh")
-        .args(["-c", "sleep 2; exec \"$0\" --updated"])
+    use std::os::unix::process::CommandExt;
+    let mut cmd = std::process::Command::new("sh");
+    // 옛 AppImage가 열어 둔 파일을 물려받으면 새 앱이 꺼질 때까지 옛 AppImage가 안 닫힘 → 물려주지 않음
+    unsafe {
+        cmd.pre_exec(|| {
+            for fd in 3..1024 {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            Ok(())
+        });
+    }
+    cmd.args(["-c", "sleep 2; exec \"$0\" --updated"])
         .arg(file)
         // 옛 AppImage가 풀린 폴더를 가리키는 값이 새 앱에 섞이지 않게
         .env_remove("LD_LIBRARY_PATH")

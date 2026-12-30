@@ -11,6 +11,8 @@
 <p align="center">
   <a href="https://github.com/Easuly/CoffeeMate/releases/latest"><img src="https://img.shields.io/github/v/release/Easuly/CoffeeMate?label=download&color=d8a0f0&style=flat-square" alt="Download"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-2b2f3a?style=flat-square" alt="Windows 10 / 11">
+  <img src="https://img.shields.io/badge/macOS-12%2B-2b2f3a?style=flat-square" alt="macOS 12+">
+  <img src="https://img.shields.io/badge/Linux-x86__64-2b2f3a?style=flat-square" alt="Linux x86_64">
 </p>
 
 ---
@@ -22,14 +24,18 @@ CoffeeMate sits in a corner of your screen while you work and shows how long unt
 - **Any character**: drop in one image. CoffeeMate finds the head, body, arms and legs and animates that character with its own joints.
 - **Quiet motion**: typing, sipping coffee, stretching, dozing off, and a little jump when the day is done. It stays in one place.
 - **Local AI**: joint detection runs on your PC. Your picture is only sent out if you add your own API key and use the optional online AI.
-- **No installer**: a single `.exe` that updates itself.
+- **No installer**: one file that updates itself, on Windows, macOS and Linux.
 
-**[Download the latest CoffeeMate.exe](https://github.com/Easuly/CoffeeMate/releases/latest)**
+**[Download the latest version](https://github.com/Easuly/CoffeeMate/releases/latest)**
 
 ---
 
 <!-- whatsnew:start -->
 ## What's new
+
+### 0.4.x - 2026-12-30
+
+- CoffeeMate now runs on macOS (Apple silicon and Intel) and Linux (x86_64 AppImage), with the same features and automatic updates.
 
 ### 0.4.x - 2026-12-27
 
@@ -122,11 +128,26 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 ## 내려받기
 
-**[CoffeeMate.exe 최신 버전](https://github.com/Easuly/CoffeeMate/releases/latest)** 을 받아 더블클릭하면 됩니다.
+**[최신 버전](https://github.com/Easuly/CoffeeMate/releases/latest)** 에서 쓰는 컴퓨터에 맞는 파일을 받으세요. 켜져 있는 동안 새 버전을 확인하고 스스로 업데이트합니다.
 
-- 설치 과정이 없습니다. 파일 하나입니다.
-- 켜져 있는 동안 새 버전을 확인하고 스스로 업데이트합니다.
-- 처음 실행할 때 Windows가 "PC 보호" 경고를 띄우면 **추가 정보 → 실행**을 누르세요.
+### Windows 10 / 11
+
+`CoffeeMate.exe`를 받아 더블클릭하면 됩니다. "PC 보호" 경고가 뜨면 **추가 정보 → 실행**을 누르세요.
+
+### 맥 (macOS 12 이상, Apple 칩·인텔 모두)
+
+1. `CoffeeMate-mac.dmg`를 열고 CoffeeMate를 **응용 프로그램** 폴더로 끌어다 놓습니다. (다른 곳에서 켜면 자동 업데이트가 안 됩니다)
+2. 처음 켜면 Apple이 확인하지 않은 앱이라는 경고가 뜹니다. 창을 닫고 **시스템 설정 → 개인정보 보호 및 보안**에서 아래쪽의 **그래도 열기**를 누르세요. 한 번만 하면 됩니다.
+
+Dock에는 아이콘이 나오지 않습니다. 설정과 종료는 캐릭터를 우클릭하면 됩니다.
+
+### 리눅스 (x86_64)
+
+1. `CoffeeMate-linux-x86_64.AppImage`를 받습니다.
+2. 파일 속성에서 **실행 허용**을 켜거나 `chmod +x CoffeeMate-linux-x86_64.AppImage`를 실행한 뒤 켭니다.
+
+- 켜지지 않고 FUSE 오류가 나오면 `libfuse2`를 설치하세요. (Ubuntu 24.04 이상은 `sudo apt install libfuse2t64`)
+- 배경이 투명하려면 데스크톱의 화면 효과(컴포지터)가 켜져 있어야 합니다. GNOME과 KDE는 기본으로 켜져 있습니다.
 
 ## 무엇을 하나요
 
@@ -175,9 +196,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md)
 
 ## 알아둘 점
 
-- Windows 10 / 11용입니다.
 - 정면으로 서 있는 그림일수록 잘 인식합니다.
-- 설정과 캐릭터는 `%LOCALAPPDATA%\com.easuly.deskmate\`에 저장됩니다.
+- 설정과 캐릭터는 이 컴퓨터에만 저장됩니다. 저장 위치와 지우는 법은 [개인정보처리방침 5번](PRIVACY.md#5-retention-and-deletion)에 있습니다.
 
 ## 약관과 개인정보
 
